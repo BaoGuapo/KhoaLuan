@@ -48,13 +48,21 @@ internal static class DemoDataSeed
         new("IT301", "Cơ sở dữ liệu", "CNTT", 2, 1, 3),
         new("IT302", "Cấu trúc dữ liệu và giải thuật", "CNTT", 2, 1, 3),
         new("IT303", "Lập trình hướng đối tượng", "CNTT", 2, 1, 3),
+        new("IT304", "Hệ điều hành", "CNTT", 2, 1, 3),
+        new("IT305", "Toán rời rạc", "CNTT", 3, 0, 3),
+        new("IT306", "Kiến trúc máy tính", "CNTT", 3, 0, 3),
         new("IT401", "Lập trình Web", "CNTT", 2, 1, 4),
         new("IT402", "Mạng máy tính", "CNTT", 2, 1, 4),
         new("IT403", "Phân tích thiết kế hệ thống", "CNTT", 3, 0, 4),
+        new("IT404", "Hệ quản trị cơ sở dữ liệu", "CNTT", 2, 1, 4),
+        new("IT405", "Lập trình Java", "CNTT", 2, 1, 4),
+        new("IT406", "Xác suất thống kê", "CNTT", 3, 0, 4),
         new("IT501", "Lập trình di động", "CNTT", 2, 1, 5),
         new("IT502", "Công nghệ phần mềm", "CNTT", 3, 0, 5),
         new("IT503", "Trí tuệ nhân tạo", "CNTT", 2, 1, 5),
         new("IT504", "An toàn thông tin", "CNTT", 2, 1, 5, Elective: true),
+        new("IT505", "Kiểm thử phần mềm", "CNTT", 2, 1, 5),
+        new("IT506", "Phát triển ứng dụng .NET", "CNTT", 2, 1, 5),
         new("IT601", "Điện toán đám mây", "CNTT", 2, 1, 6),
         new("IT602", "Đồ án chuyên ngành", "CNTT", 0, 2, 6),
         new("BA301", "Quản trị học", "QTKD", 3, 0, 3),
@@ -96,6 +104,7 @@ internal static class DemoDataSeed
     [
         ("A101", "Phòng A101", "Lý thuyết"), ("A102", "Phòng A102", "Lý thuyết"), ("A103", "Phòng A103", "Lý thuyết"),
         ("A104", "Phòng A104", "Lý thuyết"), ("A105", "Phòng A105", "Lý thuyết"), ("A106", "Phòng A106", "Lý thuyết"),
+        ("A107", "Phòng A107", "Lý thuyết"), ("A108", "Phòng A108", "Lý thuyết"),
         ("B201", "Phòng thực hành B201", "Thực hành"), ("B202", "Phòng thực hành B202", "Thực hành"),
         ("B203", "Phòng thực hành B203", "Thực hành"), ("B204", "Phòng thực hành B204", "Thực hành"),
     ];
@@ -269,9 +278,8 @@ internal static class DemoDataSeed
             foreach (var course in Courses.Where(x => x.Semester == semester.Order))
             {
                 var cohort = students.Where(x => x.Major == course.Major).ToList();
-                var groups = course.Elective
-                    ? [cohort.Where((_, i) => i % 2 == 0).ToList()]
-                    : cohort.GroupBy(x => x.HomeClass).OrderBy(x => x.Key).Select(x => x.ToList()).ToList();
+                var studyGroups = StudyGroups(course.Major, cohort);
+                var groups = studyGroups.Select(x => x.Members).ToList();
                 for (var g = 0; g < groups.Count; g++)
                 {
                     var code = $"{course.Code}-{semester.Code[2]}{semester.Code[^2..]}-{g + 1:00}";
@@ -282,7 +290,7 @@ internal static class DemoDataSeed
 
                     var pool = Lecturers.Where(x => x.Major == course.Major).ToArray();
                     var turn = lecturerTurn.GetValueOrDefault(course.Major);
-                    var homeClasses = course.Elective ? cohort.Select(x => x.HomeClass).Distinct().ToArray() : [groups[g][0].HomeClass];
+                    string[] homeClasses = [studyGroups[g].Key];
                     var room = course.Th > course.Ly ? Rooms.Where(x => x.Type == "Thực hành") : Rooms.Where(x => x.Type == "Lý thuyết");
                     // Giảng viên GV001 luôn dạy lớp đầu tiên của học kỳ hiện tại để demo đăng nhập GV001.
                     var lecturer = semester.Order == 5 && course.Code == "IT501" && g == 0 ? Lecturers[0] : pool[turn++ % pool.Length];
@@ -431,6 +439,19 @@ internal static class DemoDataSeed
         // Tài khoản sinh viên mặc định của DbInitializer, xếp vào lớp CNTT thứ hai.
         list.Add(new Student("2001230048", "Trần Quốc Bảo", "Nam", "CNTT", "16DHTH02", 0.93, 7.6));
         return list;
+    }
+
+    // CNTT chia cố định 5 nhóm học: mỗi môn mở 5 nhóm cùng thành viên nên lịch các môn của một nhóm không trùng giờ.
+    // Ngành khác mỗi lớp sinh hoạt là một nhóm.
+    private const int CnttGroupCount = 5;
+
+    private static List<(string Key, List<Student> Members)> StudyGroups(string major, List<Student> cohort)
+    {
+        if (major != "CNTT")
+            return cohort.GroupBy(x => x.HomeClass).OrderBy(x => x.Key).Select(x => (x.Key, x.ToList())).ToList();
+        return cohort.Select((s, i) => (s, Group: i * CnttGroupCount / cohort.Count))
+            .GroupBy(x => x.Group).OrderBy(x => x.Key)
+            .Select(x => ($"CNTT-N{x.Key + 1}", x.Select(y => y.s).ToList())).ToList();
     }
 
     // Phần lớn sinh viên đi học đều; một số ít vắng nhiều để có cảnh báo và cấm thi khi demo.
