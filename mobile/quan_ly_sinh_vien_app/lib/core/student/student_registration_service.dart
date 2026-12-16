@@ -73,6 +73,11 @@ class StudentRegistrationService {
             '?loaiDangKy=${Uri.encodeQueryComponent(type)}',
       );
 
+  Future<void> cancel(String sectionCode) => _send(
+        'DELETE',
+        '$_base/sinh-vien-tu-dang-ky/${Uri.encodeComponent(sectionCode)}',
+      );
+
   Map<String, dynamic> _mapSection(Map<String, dynamic> section) {
     final schedules =
         (section['lichHoc'] as List<dynamic>? ?? const []).whereType<Map>();
@@ -100,6 +105,7 @@ class StudentRegistrationService {
       'siSoHienTai': enrolled,
       'conTrong': (capacity - enrolled).clamp(0, capacity),
       'daDangKy': section['daDangKy'] == true,
+      'daBatDauHoc': section['daBatDauHoc'] == true,
       'lyDoKhongDuDieuKien': section['lyDoKhongDuDieuKien'],
       'tongSoTinChi': _asInt(section['soTinChiLyThuyet']) +
           _asInt(section['soTinChiThucHanh']),

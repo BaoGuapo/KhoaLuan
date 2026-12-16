@@ -350,6 +350,7 @@ body.is-presenting { overflow: hidden; }
 .qr-present-steps { margin: 6px 0 0; padding-left: 1.4em; color: #1d3a52; font-size: clamp(1.05rem, 1.5vw, 1.4rem); line-height: 1.5; }
 .qr-present-steps b { color: #0b2540; }
 .qr-present-ended { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #b42318; font-size: clamp(2rem, 4vw, 3.5rem); font-weight: 800; pointer-events: none; }
+.qr-present-ended[hidden] { display: none; }
 .qr-present.is-ended .qr-present-body { opacity: .25; }
 @media (max-width: 900px) { .qr-present { padding: 18px; overflow-y: auto; } .qr-present-body { grid-template-columns: 1fr; justify-items: center; } }
 

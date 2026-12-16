@@ -20,6 +20,9 @@ public interface ITeachingManagementApiClient
     Task<ApiResult<ClassGradeSheetModel>> GetGradeSheetAsync(string token, string classCode, CancellationToken ct);
     Task<ApiResult> SaveGradesAsync(string token, string classCode, IReadOnlyCollection<(string MaSinhVien, decimal? DiemTongKet)> grades, CancellationToken ct);
     Task<ApiResult> PublishGradesAsync(string token, string classCode, CancellationToken ct);
+    Task<ApiResult<List<PublishedGradeClassModel>>> GetPublishedGradeClassesAsync(string token, CancellationToken ct);
+    Task<ApiResult> AdjustPublishedGradeAsync(string token, string classCode, string studentCode, decimal diemTongKet, string lyDo, CancellationToken ct);
+    Task<ApiResult<List<GradeAdjustmentModel>>> GetGradeAdjustmentsAsync(string token, string classCode, CancellationToken ct);
 }
 
 public sealed class TeachingManagementApiClient(HttpClient httpClient) : ITeachingManagementApiClient
@@ -119,6 +122,18 @@ public sealed class TeachingManagementApiClient(HttpClient httpClient) : ITeachi
 
     public Task<ApiResult> PublishGradesAsync(string token, string classCode, CancellationToken ct) =>
         SendAsync(token, HttpMethod.Post, $"api/v1/giang-day/lop/{Uri.EscapeDataString(classCode)}/diem/cong-bo", new { }, ct);
+
+    public Task<ApiResult<List<PublishedGradeClassModel>>> GetPublishedGradeClassesAsync(string token, CancellationToken ct) =>
+        GetAsync<List<PublishedGradeClassModel>>(token, "api/v1/giang-day/diem-da-cong-bo", ct);
+
+    public Task<ApiResult> AdjustPublishedGradeAsync(
+        string token, string classCode, string studentCode, decimal diemTongKet, string lyDo, CancellationToken ct) =>
+        SendAsync(token, HttpMethod.Put,
+            $"api/v1/giang-day/lop/{Uri.EscapeDataString(classCode)}/diem/sinh-vien/{Uri.EscapeDataString(studentCode)}/dieu-chinh",
+            new { diemTongKet, lyDo }, ct);
+
+    public Task<ApiResult<List<GradeAdjustmentModel>>> GetGradeAdjustmentsAsync(string token, string classCode, CancellationToken ct) =>
+        GetAsync<List<GradeAdjustmentModel>>(token, $"api/v1/giang-day/lop/{Uri.EscapeDataString(classCode)}/diem/lich-su-sua", ct);
 
     private async Task<ApiResult<T>> GetAsync<T>(string token, string path, CancellationToken ct)
     {

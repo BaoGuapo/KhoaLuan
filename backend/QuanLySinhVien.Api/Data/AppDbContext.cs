@@ -19,6 +19,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<BuoiHoc> BuoiHocs => Set<BuoiHoc>();
     public DbSet<ChiTietDiemDanh> ChiTietDiemDanhs => Set<ChiTietDiemDanh>();
     public DbSet<LichSuSuaDiemDanh> LichSuSuaDiemDanhs => Set<LichSuSuaDiemDanh>();
+    public DbSet<LichSuSuaDiem> LichSuSuaDiems => Set<LichSuSuaDiem>();
     public DbSet<HoSoKhuonMat> HoSoKhuonMats => Set<HoSoKhuonMat>();
     public DbSet<StudentIdentityPhoto> StudentIdentityPhotos => Set<StudentIdentityPhoto>();
     public DbSet<PhienDiemDanh> PhienDiemDanhs => Set<PhienDiemDanh>();
@@ -75,6 +76,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasOne(x => x.SinhVien).WithMany().HasForeignKey(x => x.MaSinhVien).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<MonHoc>().WithMany().HasForeignKey(x => x.MaMonHoc).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.HocKy).WithMany().HasForeignKey(x => x.MaHocKy).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<LichSuSuaDiem>(e =>
+        {
+            e.ToTable("LichSuSuaDiem"); e.HasKey(x => x.Id);
+            e.Property(x => x.MaLopHocPhan).HasMaxLength(50); e.Property(x => x.MaSinhVien).HasMaxLength(30);
+            e.Property(x => x.MaMonHoc).HasMaxLength(30); e.Property(x => x.MaHocKy).HasMaxLength(30);
+            e.Property(x => x.DiemTongKetCu).HasPrecision(4, 2); e.Property(x => x.DiemTongKetMoi).HasPrecision(4, 2);
+            e.Property(x => x.DiemChuCu).HasMaxLength(2); e.Property(x => x.DiemChuMoi).HasMaxLength(2);
+            e.Property(x => x.LyDo).HasMaxLength(500); e.Property(x => x.NguoiSua).HasMaxLength(50);
+            e.HasIndex(x => new { x.MaLopHocPhan, x.SuaLucUtc });
+            e.HasOne(x => x.SinhVien).WithMany().HasForeignKey(x => x.MaSinhVien).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<DieuKienHocPhan>(e =>
         {

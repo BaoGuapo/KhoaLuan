@@ -15,7 +15,7 @@
 <section class="class-overview">
     <article><span>Sĩ số</span><strong>@Model.SinhVien.Count</strong><small>Sinh viên đã đăng ký</small></article>
     <article><span>Đã có điểm</span><strong>@daNhap</strong><small>Gồm cả sinh viên cấm thi</small></article>
-    <article><span>Cấm thi</span><strong>@camThi</strong><small>Vắng từ 4 buổi, tự nhận F</small></article>
+    <article><span>Cấm thi</span><strong>@camThi</strong><small>Vắng quá 20% số buổi, tự nhận F</small></article>
     <article><span>Trạng thái</span><strong>@(Model.DaCongBo ? "Đã công bố" : "Nháp")</strong><small>@(Model.NhapLucUtc is { } t ? "Cập nhật " + t.ToLocalTime().ToString("HH:mm dd/MM/yyyy") : "Chưa nhập điểm")</small></article>
 </section>
 

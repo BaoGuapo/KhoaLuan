@@ -1,6 +1,6 @@
 @model IReadOnlyCollection<GiangVienModel>
 @{ ViewData["Title"] = "Quản lý giảng viên"; }
-<div class="page-heading"><div><p class="eyebrow blue">GIẢNG VIÊN</p><h1>Quản lý giảng viên</h1><p>Hồ sơ, khoa – chuyên ngành, tài khoản và phân công giảng dạy.</p></div><a class="button primary-link" asp-action="CreateLecturer">Thêm giảng viên</a></div>
+<div class="page-heading"><div><p class="eyebrow blue">GIẢNG VIÊN</p><h1>Quản lý giảng viên</h1><p>Hồ sơ, khoa – chuyên ngành, tài khoản và phân công giảng dạy.</p></div>@if (User.IsInRole(RoleNames.Admin)) { <a class="button primary-link" asp-action="CreateLecturer">Thêm giảng viên</a> }</div>
 <nav class="management-tabs" aria-label="Các mục quản lý người dùng"><a asp-action="Index">Tài khoản</a><a asp-action="Students">Hồ sơ sinh viên</a><a class="active" aria-current="page" asp-action="Lecturers">Hồ sơ giảng viên</a></nav>
 <form method="get" class="filter-bar lecturer-filter">
     <div class="filter-field"><label for="lecturer-search">Tìm giảng viên</label><input id="lecturer-search" name="search" value="@ViewData["Search"]" placeholder="Mã hoặc họ tên" /></div>
@@ -18,9 +18,9 @@
         <td>@(item.Khoa ?? "Chưa cập nhật khoa")<small>@(item.ChuyenNganh ?? "Chưa cập nhật chuyên ngành")</small></td>
         <td>@if (item.UserId.HasValue) { <span class="badge badge-success">Đã cấp</span> } else { <span class="badge badge-warning">Chưa cấp</span> }</td>
         <td class="actions">
-            <a asp-action="EditLecturer" asp-route-code="@item.MaGiangVien">Sửa hồ sơ</a>
+            @if (User.IsInRole(RoleNames.Admin)) { <a asp-action="EditLecturer" asp-route-code="@item.MaGiangVien">Sửa hồ sơ</a> }
             <a asp-action="TeachingAssignment" asp-route-code="@item.MaGiangVien">Phân công</a>
-            @if (!item.UserId.HasValue) { <a asp-action="ProvisionLecturer" asp-route-code="@item.MaGiangVien">Cấp tài khoản</a> }
+            @if (User.IsInRole(RoleNames.Admin) && !item.UserId.HasValue) { <a asp-action="ProvisionLecturer" asp-route-code="@item.MaGiangVien">Cấp tài khoản</a> }
         </td>
     </tr>
 }

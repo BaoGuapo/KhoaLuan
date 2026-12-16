@@ -63,6 +63,7 @@ public sealed class UserManagementController(
         return RedirectToAction(nameof(Index));
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPost("{id:guid}/trang-thai"), ValidateAntiForgeryToken]
     public async Task<IActionResult> SetStatus(Guid id, bool isActive, CancellationToken ct)
     {
@@ -126,9 +127,11 @@ public sealed class UserManagementController(
         return View(result.Value ?? []);
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpGet("sinh-vien/tao")]
     public IActionResult CreateStudent() => View(new SinhVienFormViewModel());
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPost("sinh-vien/tao"), ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateStudent(SinhVienFormViewModel model, CancellationToken ct)
     {
@@ -145,6 +148,7 @@ public sealed class UserManagementController(
         return RedirectToAction(nameof(Students));
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpGet("sinh-vien/{code}/sua")]
     public async Task<IActionResult> EditStudent(string code, CancellationToken ct)
     {
@@ -155,6 +159,7 @@ public sealed class UserManagementController(
         return View(ToStudentForm(result.Value));
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPost("sinh-vien/{code}/sua"), ValidateAntiForgeryToken]
     public async Task<IActionResult> EditStudent(string code, SinhVienFormViewModel model, CancellationToken ct)
     {
@@ -172,6 +177,7 @@ public sealed class UserManagementController(
         return RedirectToAction(nameof(Students));
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpGet("sinh-vien/{code}/cap-tai-khoan")]
     public async Task<IActionResult> ProvisionStudent(string code, CancellationToken ct)
     {
@@ -188,6 +194,7 @@ public sealed class UserManagementController(
         });
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPost("sinh-vien/{code}/cap-tai-khoan"), ValidateAntiForgeryToken]
     public async Task<IActionResult> ProvisionStudent(string code, ProvisionAccountViewModel model, CancellationToken ct)
     {
@@ -223,9 +230,11 @@ public sealed class UserManagementController(
         return View(result.Value ?? []);
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpGet("giang-vien/tao")]
     public IActionResult CreateLecturer() => View(new GiangVienFormViewModel());
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPost("giang-vien/tao"), ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateLecturer(GiangVienFormViewModel model, CancellationToken ct)
     {
@@ -242,6 +251,7 @@ public sealed class UserManagementController(
         return RedirectToAction(nameof(Lecturers));
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpGet("giang-vien/{code}/sua")]
     public async Task<IActionResult> EditLecturer(string code, CancellationToken ct)
     {
@@ -252,6 +262,7 @@ public sealed class UserManagementController(
         return View(ToLecturerForm(result.Value));
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPost("giang-vien/{code}/sua"), ValidateAntiForgeryToken]
     public async Task<IActionResult> EditLecturer(string code, GiangVienFormViewModel model, CancellationToken ct)
     {
@@ -269,6 +280,7 @@ public sealed class UserManagementController(
         return RedirectToAction(nameof(Lecturers));
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpGet("giang-vien/{code}/cap-tai-khoan")]
     public async Task<IActionResult> ProvisionLecturer(string code, CancellationToken ct)
     {
@@ -285,6 +297,7 @@ public sealed class UserManagementController(
         });
     }
 
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPost("giang-vien/{code}/cap-tai-khoan"), ValidateAntiForgeryToken]
     public async Task<IActionResult> ProvisionLecturer(string code, ProvisionAccountViewModel model, CancellationToken ct)
     {

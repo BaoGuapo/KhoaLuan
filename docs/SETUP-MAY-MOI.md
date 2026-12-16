@@ -280,7 +280,8 @@ miền. Muốn thử gửi thật thì đổi email của một sinh viên thàn
 
 ## 9. Xác minh vị trí lúc điểm danh (tùy chọn)
 
-Bỏ qua phần này thì điểm danh vẫn chạy bình thường, chỉ là không có thông tin vị trí.
+`appsettings.json` đã đặt sẵn tọa độ khuôn viên trường (10.806172615027872, 106.62865482054552).
+Chỉ cần làm phần này khi muốn đổi sang cơ sở khác; user secrets ghi đè giá trị mặc định.
 
 Khai tọa độ cơ sở để hệ thống đối chiếu. Lấy tọa độ bằng cách mở Google Maps, bấm chuột phải vào
 điểm giữa khuôn viên rồi chép cặp số hiện ra:

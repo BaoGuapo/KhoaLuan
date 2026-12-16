@@ -83,10 +83,17 @@ class AttendanceWorkflowApi {
     }
   }
 
-  Future<Map<String, dynamic>> scan(String qrToken) async =>
-      Map<String, dynamic>.from(
-        await request('quet', body: {'qrToken': qrToken}) as Map,
-      );
+  /// Vị trí lấy lúc quét QR, gửi kèm khi xác nhận điểm danh.
+  Map<String, Object?>? _viTri;
+
+  /// Lấy vị trí trước (bắt buộc), rồi mới kiểm tra mã QR với backend.
+  Future<Map<String, dynamic>> scan(String qrToken) async {
+    _viTri = null;
+    _viTri = await const ViTriService().layViTri();
+    return Map<String, dynamic>.from(
+      await request('quet', body: {'qrToken': qrToken}) as Map,
+    );
+  }
   Future<Map<String, dynamic>> challenge() async => Map<String, dynamic>.from(
     await request('ho-so/thu-thach', body: {}) as Map,
   );
@@ -108,8 +115,8 @@ class AttendanceWorkflowApi {
     List<String> frames, {
     bool enrollment = false,
   }) async {
-    // Chỉ lúc điểm danh mới cần vị trí; đăng ký hồ sơ thì không.
-    final viTri = enrollment ? null : await const ViTriService().layViTri();
+    // Chỉ lúc điểm danh mới cần vị trí (đã lấy khi quét QR); đăng ký hồ sơ thì không.
+    final viTri = enrollment ? null : _viTri;
     return Map<String, dynamic>.from(
       await request(
             enrollment ? 'ho-so' : 'xac-nhan',

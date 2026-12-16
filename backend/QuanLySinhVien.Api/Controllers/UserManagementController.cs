@@ -70,7 +70,7 @@ public sealed class UserManagementController(UserManagementService users) : Cont
     }
 
     [HttpPut("{id:guid}/trang-thai")]
-    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> SetStatus(Guid id, UpdateAccountStatusRequest request, CancellationToken ct)
     {
         if (!TryGetUserId(out var actorId)) return Unauthorized();

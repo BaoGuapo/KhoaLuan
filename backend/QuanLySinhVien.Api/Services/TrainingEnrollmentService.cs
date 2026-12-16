@@ -48,5 +48,46 @@ public sealed class TrainingEnrollmentService(AppDbContext db)
             await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
             return new EnrollmentResult(200, "Đăng ký học phần thành công.");
         });
+    /// <summary>
+    /// Sinh viên tự hủy lớp đã đăng ký: chỉ trong lúc đợt đăng ký của học kỳ đó còn mở, không áp dụng cho
+    /// học kỳ đầu (nhà trường xếp lớp) và không hủy được khi lớp đã có kết quả điểm danh của sinh viên.
+    /// </summary>
+    public async Task<EnrollmentResult> CancelAsync(string studentCode, string classCode, CancellationToken ct) =>
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var enrollment = await db.DanhSachSinhVienLops.Include(x => x.LopHocPhan)
+                .SingleOrDefaultAsync(x => x.MaSinhVien == studentCode && x.MaLopHocPhan == classCode, ct);
+            if (enrollment is null) return new EnrollmentResult(404, "Bạn chưa đăng ký lớp học phần này.");
+            var rules = await StudentRegistrationRules.LoadAsync(db, studentCode, ct);
+            if (!rules.Windows.Any(x => x.MaHocKy == enrollment.LopHocPhan.MaHocKy && rules.IsOpen(x)))
+                return new EnrollmentResult(409, "Đợt đăng ký của học kỳ này đã đóng, không thể hủy học phần. Vui lòng liên hệ phòng đào tạo.");
+            if (rules.Profile?.LaHocKyDau == true)
+                return new EnrollmentResult(409, "Học phần học kỳ đầu do nhà trường xếp, sinh viên không tự hủy.");
+            if (await StartedClassCodes(db, rules.Today).AnyAsync(x => x == classCode, ct))
+                return new EnrollmentResult(409, "Học phần đã bắt đầu học, không thể hủy đăng ký. Vui lòng liên hệ phòng đào tạo.");
+            if (await db.ChiTietDiemDanhs.AnyAsync(x => x.MaSinhVien == studentCode && x.BuoiHoc.LichHoc.MaLopHocPhan == classCode, ct))
+                return new EnrollmentResult(409, "Lớp đã có kết quả điểm danh của bạn, không thể hủy học phần.");
+            db.DanhSachSinhVienLops.Remove(enrollment);
+            await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+            return new EnrollmentResult(200, "Đã hủy học phần.");
+        });
+    /// <summary>
+    /// Lớp học phần đã bắt đầu học tính đến hết ngày <paramref name="today"/> (giờ Việt Nam):
+    /// học kỳ của lớp đã khai giảng, hoặc lớp đã có buổi học diễn ra. Lớp như vậy không được tự hủy.
+    /// </summary>
+    public static IQueryable<string> StartedClassCodes(AppDbContext db, DateTime today)
+    {
+        var tomorrow = today.Date.AddDays(1);
+        return db.LopHocPhans.Where(x =>
+                db.HocKys.Any(h => h.MaHocKy == x.MaHocKy && h.NgayBatDau != null && h.NgayBatDau < tomorrow)
+                || x.LichHocs.Any(l => l.BuoiHocs.Any(b => b.NgayHocCuThe < tomorrow)))
+            .Select(x => x.MaLopHocPhan);
+    }
+
+    public static DateTime VietnamToday(DateTime utcNow) =>
+        TimeZoneInfo.ConvertTimeBySystemTimeZoneId(utcNow, "SE Asia Standard Time").Date;
+
     private static bool Equal(string? left, string? right) => !string.IsNullOrWhiteSpace(right) && string.Equals(left?.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
 }

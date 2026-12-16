@@ -18,20 +18,20 @@
         title = admin ? "CỔNG QUẢN TRỊ" : "CỔNG QUẢN LÝ";
         items.Add(("Home", admin ? "Admin" : "CanBoQuanLy", "Trang chủ", "⌂"));
         items.Add(("UserManagement", "Index", "Người dùng", "☰"));
-        items.Add(("TrainingWorkflow", "Index", "Đào tạo", "▤"));
-        if (canBo)
-        {
-            items.Add(("CanBoQuanLy", "QuanLyMonHoc", "Môn học", "▦"));
-        }
+        items.Add(("CanBoQuanLy", "KeHoachDaoTao", "Đào tạo", "▤"));
+        // Admin có đủ chức năng của CBQL.
+        items.Add(("CanBoQuanLy", "QuanLyMonHoc", "Môn học", "▦"));
+        items.Add(("CanBoQuanLy", "PhanCongLichDay", "Phân công lịch dạy", "▥"));
+        items.Add(("CanBoQuanLy", "MoCongDangKy", "Mở cổng đăng ký", "◧"));
+        items.Add(("CanBoQuanLy", "SuaDiem", "Sửa điểm", "✎"));
         items.Add(("BaoCao", "Index", "Thống kê", "◫"));
         items.Add(("FaceProfileManagement", "Index", "Hồ sơ khuôn mặt", "◎"));
-        items.Add(("QrAttendance", "Index", "Điểm danh QR", "▣"));
     }
     else if (giangVien)
     {
         title = "CỔNG GIẢNG VIÊN";
         items.Add(("Home", "GiangVien", "Trang chủ", "⌂"));
-        items.Add(("GiangVien", "LichGiangDay", "Lớp phụ trách", "▤"));
+        items.Add(("GiangVien", "LichGiangDay", "Lịch giảng dạy", "▤"));
         items.Add(("QrAttendance", "Index", "Điểm danh QR", "▣"));
     }
     else

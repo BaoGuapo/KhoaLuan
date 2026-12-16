@@ -28,7 +28,7 @@ class AttendanceStatus {
       };
 }
 
-/// Mức cảnh báo chuyên cần: vắng từ 2 buổi bị cảnh báo, từ 4 buổi bị cấm thi.
+/// Mức cảnh báo chuyên cần (backend tính theo tổng số buổi của lớp): vắng từ 10% số buổi bị cảnh báo, quá 20% bị cấm thi.
 class WarningLevel {
   WarningLevel._();
 

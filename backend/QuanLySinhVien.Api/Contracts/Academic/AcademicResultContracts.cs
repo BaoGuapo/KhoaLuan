@@ -70,3 +70,32 @@ public sealed class SaveClassGradesRequest
         public decimal? DiemTongKet { get; init; }
     }
 }
+
+/// <summary>Phòng đào tạo sửa điểm đã công bố của một sinh viên; bắt buộc ghi lý do.</summary>
+public sealed class AdjustPublishedGradeRequest
+{
+    public decimal? DiemTongKet { get; init; }
+    public string? LyDo { get; init; }
+}
+
+public sealed record GradeAdjustmentHistoryResponse(
+    Guid Id,
+    string MaSinhVien,
+    string HoTen,
+    decimal? DiemTongKetCu,
+    string? DiemChuCu,
+    decimal DiemTongKetMoi,
+    string DiemChuMoi,
+    string LyDo,
+    string NguoiSua,
+    DateTime SuaLucUtc);
+
+public sealed record PublishedGradeClassResponse(
+    string MaLopHocPhan,
+    string MaMonHoc,
+    string TenMonHoc,
+    string MaHocKy,
+    string TenHocKy,
+    string HoTenGiangVien,
+    int SiSo,
+    int SoLanSua);

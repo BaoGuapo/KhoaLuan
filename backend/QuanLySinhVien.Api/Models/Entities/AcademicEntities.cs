@@ -272,3 +272,25 @@ public sealed class ThongBao
     public DateTime HieuLucTuUtc { get; set; }
     public DateTime TaoLucUtc { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>
+/// Vết một lần phòng đào tạo (CBQL/Admin) sửa điểm tổng kết đã công bố của một sinh viên,
+/// ví dụ sau khi gỡ cấm thi hoặc chấm phúc khảo. Lưu điểm cũ/mới, lý do, người sửa và thời điểm.
+/// </summary>
+public sealed class LichSuSuaDiem
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string MaLopHocPhan { get; set; } = string.Empty;
+    public string MaSinhVien { get; set; } = string.Empty;
+    public string MaMonHoc { get; set; } = string.Empty;
+    public string MaHocKy { get; set; } = string.Empty;
+    /// <summary>Null khi trước đó chỉ có điểm chữ (ví dụ F do cấm thi) hoặc chưa có dòng điểm.</summary>
+    public decimal? DiemTongKetCu { get; set; }
+    public string? DiemChuCu { get; set; }
+    public decimal DiemTongKetMoi { get; set; }
+    public string DiemChuMoi { get; set; } = string.Empty;
+    public string LyDo { get; set; } = string.Empty;
+    public string NguoiSua { get; set; } = string.Empty;
+    public DateTime SuaLucUtc { get; set; }
+    public SinhVien SinhVien { get; set; } = null!;
+}

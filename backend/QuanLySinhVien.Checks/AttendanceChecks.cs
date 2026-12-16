@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -31,9 +32,11 @@ internal static class AttendanceChecks
     public static async Task Run()
     {
         var provider = new EphemeralDataProtectionProvider(); var tokens = new AttendanceQrTokens(provider);
-        var now = DateTime.UtcNow; var id = Guid.NewGuid(); var token = tokens.Issue(id, "stamp", now.AddSeconds(30));
+        var now = DateTime.UtcNow; var id = Guid.NewGuid(); var token = tokens.Issue(id, "stamp", now.AddSeconds(AttendanceQrTokens.LifetimeSeconds));
         Check(tokens.Read(token, now)?.SessionId == id, "protected QR round-trip");
-        Check(tokens.Read(token, now.AddSeconds(31)) == null, "expired QR rejected");
+        Check(tokens.Read(token, now.AddSeconds(14.9))?.SessionId == id, "QR still valid just before 15 seconds");
+        Check(tokens.Read(token, now.AddSeconds(15)) == null, "QR expires exactly 15 seconds after issue");
+        Check(tokens.Read(tokens.Issue(id, "stamp", now.AddSeconds(30)), now) == null, "QR claiming more than 15 seconds of life is rejected");
         Check(tokens.Read(token[..^4] + "xxxx", now) == null && tokens.Read("bad", now) == null, "tampered and foreign QR rejected");
         FaceEvidenceService.ValidateMotion([0.01, 0.20, 0.02], "left");
         FaceEvidenceService.ValidateMotion([0.01, -0.20, 0.02], "right");
@@ -90,16 +93,36 @@ internal static class AttendanceChecks
             new BuoiHoc { MaBuoiHoc = "BH-HOMQUA", MaLichHoc = "LH", NgayHocCuThe = homNayVn.AddDays(-1), TrangThaiBuoiHoc = "ChuaDienRa" },
             new BuoiHoc { MaBuoiHoc = "BH-HOMNAY", MaLichHoc = "LH", NgayHocCuThe = homNayVn, TrangThaiBuoiHoc = "ChuaDienRa" });
         await db.SaveChangesAsync();
+        // Hủy đăng ký: lớp đã có buổi học diễn ra (hôm qua) hoặc học kỳ đã khai giảng thì coi là đang học.
+        Check(await TrainingEnrollmentService.StartedClassCodes(db, homNayVn).ContainsAsync("LOP"),
+            "class with a past lesson counts as started and cannot be cancelled");
+        Check(!await TrainingEnrollmentService.StartedClassCodes(db, homNayVn.AddDays(-3)).ContainsAsync("LOP"),
+            "class whose lessons are all in the future is not started");
+        db.HocKys.Add(new HocKyThucTe { MaHocKy = "HK-SAU", TenHocKy = "Sau", NgayBatDau = homNayVn.AddDays(30), NgayKetThuc = homNayVn.AddDays(150) });
+        db.HocKys.Add(new HocKyThucTe { MaHocKy = "HK-NAY", TenHocKy = "Nay", NgayBatDau = homNayVn.AddDays(-10), NgayKetThuc = homNayVn.AddDays(100) });
+        await db.SaveChangesAsync();
+        var lop = await db.LopHocPhans.SingleAsync(x => x.MaLopHocPhan == "LOP");
+        var hocKyGoc = lop.MaHocKy;
+        lop.MaHocKy = "HK-NAY"; await db.SaveChangesAsync();
+        Check(await TrainingEnrollmentService.StartedClassCodes(db, homNayVn.AddDays(-5)).ContainsAsync("LOP"),
+            "class in a semester that has begun counts as started");
+        lop.MaHocKy = hocKyGoc; await db.SaveChangesAsync();
         var lecturerLocked = Controller("GV", RoleNames.GiangVien, boQuaKhungGio: false);
         var officerLocked = Controller("CBQL", RoleNames.CanBoQuanLy, boQuaKhungGio: false);
-        Check(Code(await lecturerLocked.Open("BH-HOMQUA", new(10), default)) == "OutsideAttendanceDay"
-            && Code(await officerLocked.Open("BH-HOMQUA", new(10), default)) == "OutsideAttendanceDay",
+        Check(Code(await lecturerLocked.Open("BH-HOMQUA", new(10), default)) == "OutsideAttendanceDay",
             "nobody opens QR attendance for a past lesson");
-        // Lịch học mẫu không khai báo tiết nên giảng viên luôn ngoài khung giờ, học vụ vẫn mở được.
+        // Lịch học mẫu không khai báo tiết nên giảng viên luôn ngoài khung giờ.
         Check(Code(await lecturerLocked.Open("BH-HOMNAY", new(10), default)) == "OutsideAttendanceWindow",
             "lecturer cannot open QR attendance outside class hours");
-        Check(await officerLocked.Open("BH-HOMNAY", new(10), default) is OkObjectResult,
-            "academic staff may open QR attendance any time today");
+        // Admin/CBQL không tạo phiên QR: bị chặn ở attribute và không thấy buổi học nào để mở.
+        Check(Code(await officerLocked.Open("BH-HOMNAY", new(10), default)) == "LessonNotFound",
+            "academic staff cannot open QR attendance");
+        Check(new[] { nameof(QrAttendanceController.Lessons), nameof(QrAttendanceController.Open), nameof(QrAttendanceController.GetQr),
+                nameof(QrAttendanceController.Close), nameof(QrAttendanceController.Results) }
+            .All(name => typeof(QrAttendanceController).GetMethod(name)!
+                .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), false)
+                .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>().Single().Roles == RoleNames.GiangVien),
+            "only lecturers may list, open, project, close and read QR sessions");
         Check(Value<IEnumerable<AttendanceSessionSummary>>(await lecturerLocked.Lessons(default)).All(x => x.NgayHoc.Date == homNayVn),
             "lesson list only offers today's lessons");
         db.PhienDiemDanhs.RemoveRange(db.PhienDiemDanhs.Where(x => x.MaBuoiHoc == "BH-HOMNAY"));
@@ -110,6 +133,9 @@ internal static class AttendanceChecks
         var qr = Value<AttendanceQrResponse>(await lecturer.GetQr(session.Id, default));
         Check(qr.SessionExpiresAtUtc.Kind == DateTimeKind.Utc && qr.QrExpiresAtUtc.Kind == DateTimeKind.Utc,
             "QR response preserves UTC timezone after database read for browser countdown");
+        Check(Math.Abs((qr.QrExpiresAtUtc - qr.ServerNowUtc).TotalSeconds - AttendanceQrTokens.LifetimeSeconds) < 0.001
+                && qr.ServerNowUtc.Kind == DateTimeKind.Utc,
+            "each QR is issued for exactly 15 seconds and carries server time for the countdown");
         Check(Code(await Controller("SV2", RoleNames.SinhVien).Scan(new(qr.QrToken), default)) == "NotEnrolled", "student outside class rejected before capture");
         var profile = await db.HoSoKhuonMats.SingleAsync(); profile.ApprovedAtUtc = null; await db.SaveChangesAsync();
         Check(Code(await student.Scan(new(qr.QrToken), default)) == "FaceProfileNotApproved", "unapproved enrollment rejected");
@@ -141,6 +167,15 @@ internal static class AttendanceChecks
         var campus = new CampusLocationSettings { ViDo = 10.785, KinhDo = 106.624, BanKinhMet = 250 };
         var sinhVienCoViTri = Controller("SV1", RoleNames.SinhVien, campus);
         challenge = Value<FaceChallengeResponse>(await sinhVienCoViTri.Scan(new(qr.QrToken), default));
+        Check(await sinhVienCoViTri.Confirm(new() { ChallengeId = challenge.ChallengeId, Frames = FreshFrames() }, default)
+            is ObjectResult { StatusCode: 422 } thieuViTri && JsonSerializer.Serialize(thieuViTri.Value).Contains("LocationRequired"),
+            "đã cấu hình cơ sở thì thiếu vị trí bị từ chối");
+        Check(await sinhVienCoViTri.Confirm(new()
+        {
+            ChallengeId = challenge.ChallengeId, Frames = FreshFrames(),
+            ViTri = new() { ViDo = 10.7855, KinhDo = 106.624, DoChinhXacMet = 500 }
+        }, default) is ObjectResult { StatusCode: 422 }, "sai số định vị quá lớn bị từ chối");
+        Check(!await db.ChiTietDiemDanhs.AnyAsync(), "bị từ chối vì vị trí thì chưa ghi điểm danh");
         Check(await sinhVienCoViTri.Confirm(new()
         {
             ChallengeId = challenge.ChallengeId,
@@ -184,6 +219,24 @@ internal static class AttendanceChecks
         challenge = Value<FaceChallengeResponse>(await student.Scan(new(qr.QrToken), default));
         Check(Code(await student.Confirm(new() { ChallengeId = challenge.ChallengeId, Frames = FreshFrames() }, default)) == "FaceNotMatched", "another face on valid account rejected");
         Check(Code(await student.EnrollmentChallenge(default)) == "ProfileLocked", "approved face cannot be replaced by student");
+        // Đăng nhập bằng khuôn mặt dùng cùng thử thách một lần và pipeline ảnh ở backend như điểm danh.
+        Check(Code(await Controller("SV2", RoleNames.SinhVien).LoginChallenge(default)) == "FaceProfileMissing",
+            "face login needs an existing face profile");
+        var loginChallenge = Value<FaceChallengeResponse>(await student.LoginChallenge(default));
+        Check(await db.AttendanceChallenges.AnyAsync(x => x.Id == loginChallenge.ChallengeId && x.Purpose == "Login" && x.UsedAtUtc == null),
+            "face login issues a single-use Login challenge");
+        var loginCalls = fake.Calls;
+        Check(Code(await student.Confirm(new() { ChallengeId = loginChallenge.ChallengeId, Frames = FreshFrames() }, default)) == "ChallengeExpired"
+                && fake.Calls == loginCalls,
+            "login challenge cannot be spent on attendance");
+        var loginFirst = await student.LoginVerify(new() { ChallengeId = loginChallenge.ChallengeId, Frames = FreshFrames() }, default);
+        Check(fake.Calls == loginCalls + 1 && (loginFirst is NoContentResult || Code(loginFirst) == "FaceNotMatched"),
+            "face login runs server-side live evidence analysis on camera frames");
+        Check(Code(await student.LoginVerify(new() { ChallengeId = loginChallenge.ChallengeId, Frames = FreshFrames() }, default)) == "ChallengeExpired"
+                && fake.Calls == loginCalls + 1,
+            "face login challenge cannot be replayed");
+        Check(new AuthController(null!).VerifyFace() is ObjectResult { StatusCode: 410 },
+            "legacy browser-vector face login is retired");
         Check(Code(await officer.ApprovalChallenge("SV1", default)) == "PhotoReviewRequired", "approval no longer starts a second camera challenge");
         profile = await db.HoSoKhuonMats.SingleAsync(x => x.MaSinhVien == "SV1");
         profile.ApprovedAtUtc = null; await db.SaveChangesAsync();
@@ -280,9 +333,9 @@ internal static class AttendanceChecks
         Check(trangThai["BH-XONG"] == "DaChot"
             && await db.ChiTietDiemDanhs.AnyAsync(x => x.MaBuoiHoc == "BH-XONG" && x.MaSinhVien == "SV1" && x.TrangThai == "Vang"),
             "ended lesson is finalized automatically and missing students marked absent");
-        Check(await db.ChiTietDiemDanhs.AnyAsync(x => x.MaBuoiHoc == "BH-KHONGDD" && x.MaSinhVien == "SV1" && x.TrangThai == "CoMat")
+        Check(!await db.ChiTietDiemDanhs.AnyAsync(x => x.MaBuoiHoc == "BH-KHONGDD")
             && await db.BuoiHocs.AnyAsync(x => x.MaBuoiHoc == "BH-KHONGDD" && x.TrangThaiBuoiHoc == "DaChot"),
-            "lesson without any attendance taken is auto-finalized as all present");
+            "lesson without any attendance taken is auto-finalized without recording anyone present or absent");
         Check(trangThai["BH-QRMO"] != "DaChot" && trangThai["BH-SAU"] != "DaChot" && tuChot >= 1,
             "auto-finalize waits for open QR sessions and future lessons");
 

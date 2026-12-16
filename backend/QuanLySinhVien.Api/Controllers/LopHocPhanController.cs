@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using QuanLySinhVien.Api.Data;
 using QuanLySinhVien.Api.Models.Entities;
+using QuanLySinhVien.Api.Services;
 
 namespace QuanLySinhVien.Api.Controllers;
 
@@ -272,6 +273,24 @@ public class LopHocPhanController : ControllerBase
             string maHocKyChon = string.IsNullOrEmpty(req.MaHocKy) ? "HK1" : req.MaHocKy;
             string maGV = string.IsNullOrEmpty(req.MaGiangVien) ? "GV_DEFAULT" : req.MaGiangVien;
 
+            // Chặn trùng lịch giảng viên/phòng với mọi lớp đã có, và ngày học phải nằm trong học kỳ đã chọn.
+            var ct = HttpContext.RequestAborted;
+            var semesters = await _context.HocKys.AsNoTracking().Where(x => x.NgayBatDau != null && x.NgayKetThuc != null)
+                .ToDictionaryAsync(x => x.MaHocKy, x => (Start: x.NgayBatDau!.Value.Date, End: x.NgayKetThuc!.Value.Date), ct);
+            var hocKy = ScheduleClashes.SemesterRange(maHocKyChon, semesters);
+            var ngayBatDau = ScheduleClashes.ParseDate(req.NgayBatDau);
+            if (hocKy is { } hk && ngayBatDau is { } bd && (bd < hk.Start.AddDays(-14) || bd > hk.End))
+                return BadRequest(new { message = $"Ngày bắt đầu {bd:dd/MM/yyyy} không thuộc học kỳ {maHocKyChon} ({hk.Start:dd/MM/yyyy}–{hk.End:dd/MM/yyyy}). Hãy chọn ngày bắt đầu trong học kỳ." });
+            var khoang = ScheduleClashes.ClassRange(req.NgayBatDau, req.NgayKetThuc, maHocKyChon, semesters);
+            var khung = ScheduleClashes.ParseCards(lichHocStr);
+            if (khoang is { } range && khung.Count > 0)
+            {
+                var trung = ScheduleClashes.Find(await ScheduleClashes.LoadBookingsAsync(_context, ct),
+                    req.MaLopHocPhan, maGV, khung, range.Start, range.End);
+                if (trung.Count > 0)
+                    return Conflict(new { message = "Trùng lịch, chưa lưu phân công:\n- " + string.Join("\n- ", trung.Take(5)), trung });
+            }
+
             // Sử dụng SQL Raw để UPSERT giúp tránh triệt để lỗi sinh cột tự động của EF Core
             string sql = @"
                 IF EXISTS (SELECT 1 FROM LopHocPhan WHERE MaLopHocPhan = {0})
@@ -307,6 +326,8 @@ public class LopHocPhanController : ControllerBase
                 lichHocStr, 
                 maHocKyChon);
 
+            await CbqlClassPublisher.AssignSemesterAsync(_context, req.MaLopHocPhan, HttpContext.RequestAborted);
+            await CbqlClassPublisher.ResetScheduleAsync(_context, req.MaLopHocPhan, HttpContext.RequestAborted);
             return Ok(new { message = "Lưu phân công thành công vào CSDL SQL Server!" });
         }
         catch (Exception ex)
@@ -314,6 +335,11 @@ public class LopHocPhanController : ControllerBase
             return StatusCode(500, new { message = $"Lỗi CSDL khi lưu lịch nhóm: {ex.Message}" });
         }
     }
+    /// <summary>Mọi khung lịch đã chiếm (giảng viên, phòng, thứ, tiết, khoảng ngày) để trang phân công tự xếp tránh trùng.</summary>
+    [HttpGet("LichDaXep")]
+    public async Task<IActionResult> LichDaXep(CancellationToken ct) =>
+        Ok(await ScheduleClashes.LoadBookingsAsync(_context, ct));
+
     [HttpGet("GetDanhSachDaPhanCong")]
     public async Task<IActionResult> GetDanhSachDaPhanCong()
     {
@@ -355,12 +381,18 @@ public class LopHocPhanController : ControllerBase
     {
         try
         {
-            string newStatus = request.IsOpened ? "2" : "1";
+            if (request.IsOpened)
+            {
+                // Mở đăng ký: tạo lịch học thật, đặt trạng thái mở và bảo đảm có đợt đăng ký để sinh viên thấy lớp.
+                var problems = await CbqlClassPublisher.OpenAsync(_context, [maLopHocPhan], HttpContext.RequestAborted);
+                if (problems.Count > 0) return BadRequest(new { message = string.Join(" ", problems) });
+                return Ok(new { message = "Đã mở đăng ký, sinh viên có thể đăng ký lớp này." });
+            }
             await _context.Database.ExecuteSqlRawAsync(
-                "UPDATE LopHocPhan SET TrangThai = {0} WHERE MaLopHocPhan = {1}", 
-                newStatus, maLopHocPhan);
+                "UPDATE LopHocPhan SET TrangThai = {0} WHERE MaLopHocPhan = {1}",
+                CbqlClassPublisher.ClosedStatus, maLopHocPhan);
 
-            return Ok(new { message = "Cập nhật trạng thái mở đăng ký thành công!" });
+            return Ok(new { message = "Đã khóa đăng ký lớp này." });
         }
         catch (Exception ex)
         {
@@ -377,11 +409,9 @@ public class LopHocPhanController : ControllerBase
             if (danhSachMaLop == null || danhSachMaLop.Count == 0)
                 return BadRequest(new { message = "Danh sách lớp rỗng." });
 
-            foreach (var maLop in danhSachMaLop)
-            {
-                await _context.Database.ExecuteSqlRawAsync(
-                    "UPDATE LopHocPhan SET TrangThai = '2' WHERE MaLopHocPhan = {0}", maLop);
-            }
+            var problems = await CbqlClassPublisher.OpenAsync(_context, danhSachMaLop, HttpContext.RequestAborted);
+            if (problems.Count > 0)
+                return BadRequest(new { message = "Một số lớp chưa mở được: " + string.Join(" ", problems) });
 
             return Ok(new { message = "Đã mở cổng đăng ký cho tất cả các lớp học phần!" });
         }

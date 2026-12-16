@@ -24,7 +24,7 @@
         catch (e) { message(e.message, true); if (e.code === 'ReviewChanged') $('confirm-photo-comparison').checked = false; if ($('profile-review-dialog').open) $('review-status').textContent = e.message; }
         finally { busy = false; updateActions(); }
     }
-    function hasEvidence() { return review?.anhThe && review.anhDangKy?.length === 3; }
+    function hasEvidence() { return (review?.anhThe || review?.duyetBangAnhMau) && review.anhDangKy?.length === 3; }
     function enableZoom(image, label) {
         image.style.cursor = 'zoom-in'; image.tabIndex = 0; image.setAttribute('role', 'button'); image.setAttribute('aria-label', 'Xem lớn: ' + label);
         const show = () => { if (!image.src) return; $('photo-zoom').src = image.src; $('photo-zoom-label').textContent = label; $('photo-zoom-dialog').showModal(); };
@@ -63,10 +63,17 @@
         $('review-student').textContent = `${review.maSinhVien} · ${review.hoTen}`;
         $('review-metadata').textContent = `${review.lopHoc || ''} · ${review.daDuyet ? 'Đã duyệt bởi ' + review.nguoiDuyet : review.biTuChoi ? 'Đã yêu cầu đăng ký lại' : 'Chờ duyệt'}`;
         $('confirm-photo-comparison').checked = false; $('review-note').value = '';
-        const identity = $('identity-photo'); identity.hidden = !review.anhThe;
-        if (review.anhThe) identity.src = review.anhThe; else identity.removeAttribute('src');
+        // Chưa có ảnh thẻ thật thì hiện ảnh mẫu kèm ghi chú; ảnh mẫu không đủ điều kiện duyệt.
+        const identity = $('identity-photo'), shown = review.anhThe || review.anhTheMau;
+        identity.hidden = !shown;
+        if (shown) identity.src = shown; else identity.removeAttribute('src');
         enableZoom(identity, 'Ảnh thẻ từ hồ sơ sinh viên');
         $('identity-photo-empty').hidden = !!review.anhThe;
+        $('identity-photo-empty').textContent = review.duyetBangAnhMau
+            ? 'Ảnh mẫu (chế độ demo): được duyệt khi chưa có ảnh thẻ thật.'
+            : review.anhTheMau
+            ? 'Ảnh mẫu, chưa có ảnh thẻ thật: không dùng để đối chiếu. Cập nhật ảnh thẻ từ hồ sơ gốc bên dưới.'
+            : 'Chưa có ảnh thẻ được xác nhận.';
         $('identity-photo-source').textContent = review.anhTheCapNhatBoi ? `Cập nhật từ hồ sơ gốc bởi ${review.anhTheCapNhatBoi} · ${new Date(review.anhTheCapNhatLucUtc).toLocaleString('vi-VN')}` : '';
         $('identity-photo-upload').hidden = review.daDuyet;
         $('identity-photo-file').value = '';

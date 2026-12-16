@@ -251,6 +251,12 @@
 
     function thayDoiLoaiHocKy() { onThayDoiKhoaHoc(); }
 
+    // Mã học kỳ thật trong hệ thống (HK1-2425...) để lớp CBQL tạo hiện bên đăng ký học phần của sinh viên.
+    function maHocKyThat(namHoc, hk) {
+        const hai = n => String(n % 100).padStart(2, '0');
+        return `HK${hk}-${hai(namHoc)}${hai(namHoc + 1)}`;
+    }
+
     function capNhatDanhSachHocKy(soNam, namBD) {
         soNam = parseFloat(soNam) || 4;
         namBD = parseInt(namBD) || 2026;
@@ -263,10 +269,10 @@
             let namHienTai = namBD + namIndex - 1;
             let namKetiap = namHienTai + 1;
             if (!isHocKyHe) {
-                optionsHtml += `<option value="Nam${namIndex}_HK1">Học kỳ 1 (${namHienTai} - ${namKetiap})</option>`;
-                optionsHtml += `<option value="Nam${namIndex}_HK2">Học kỳ 2 (${namHienTai} - ${namKetiap})</option>`;
+                optionsHtml += `<option value="Nam${namIndex}_HK1" data-ma="${maHocKyThat(namHienTai, 1)}">Học kỳ 1 (${namHienTai} - ${namKetiap})</option>`;
+                optionsHtml += `<option value="Nam${namIndex}_HK2" data-ma="${maHocKyThat(namHienTai, 2)}">Học kỳ 2 (${namHienTai} - ${namKetiap})</option>`;
             } else {
-                optionsHtml += `<option value="Nam${namIndex}_HK3">Học kỳ 3 (${namHienTai} - ${namKetiap})</option>`;
+                optionsHtml += `<option value="Nam${namIndex}_HK3" data-ma="${maHocKyThat(namHienTai, 3)}">Học kỳ 3 (${namHienTai} - ${namKetiap})</option>`;
             }
         }
         cboHocKy.innerHTML = optionsHtml;
@@ -276,6 +282,7 @@
     async function loadDanhSachLopPhan() {
         const maKhoa = document.getElementById('cboKhoa').value;
         const hkKey = document.getElementById('cboHocKy').value;
+        const maHocKyThatChon = document.getElementById('cboHocKy').selectedOptions[0]?.dataset.ma || '';
         const isHocKyHe = document.getElementById('radHocKyHe').checked;
         const container = document.getElementById('containerDanhSachLop');
 
@@ -320,7 +327,11 @@
                 let isDaPhanCong = maGV && maGV !== "GV_DEFAULT" && cardIds.length > 0;
                 let isMatchMon = dsMaMonTarget.includes(maMon);
                 let isMatchHK = true;
-                if (maHK) isMatchHK = isHocKyHe ? (maHK === hkTargetKey || maHK === hkKey) : (maHK === hkKey);
+                // Chỉ hiện lớp do CBQL xếp ở trang Phân công (thẻ lịch "Thứ 2_Sáng (1-3)_B101"), không lẫn lớp có sẵn của hệ thống.
+                // Lớp lưu mã học kỳ thật (HK2-2627...) đúng như CBQL chọn ở trang Phân công.
+                let laLopCbql = cardIds.length > 0 && cardIds.every(c => String(c).split('_').length >= 3);
+                if (!laLopCbql) return false;
+                if (maHK) isMatchHK = maHK === maHocKyThatChon || (isHocKyHe ? (maHK === hkTargetKey || maHK === hkKey) : (maHK === hkKey));
 
                 return isDaPhanCong && isMatchMon && isMatchHK;
             });
@@ -436,7 +447,8 @@
 
             subj.classes.forEach(nhom => {
                 let maLop = nhom.maLopHocPhan || nhom.MaLopHocPhan;
-                let isOpened = (nhom.trangThai === '2'); 
+                // "0" là trạng thái mở đăng ký của hệ thống; "2" là giá trị cũ của trang này.
+                let isOpened = (nhom.trangThai === '0' || nhom.trangThai === '2');
                 let lichBadgeHtml = parseLichHocBadges(nhom.danhSachCardIds || nhom.DanhSachCardIds, nhom.ngayBatDau, nhom.ngayKetThuc);
                 let safeMaLop = maLop.replace(/[^a-zA-Z0-9_]/g, '');
                 let loaiPhongText = (nhom.loaiPhong === 'TH') ? 'Thực hành' : 'Lý thuyết';
@@ -650,7 +662,7 @@
                 body: JSON.stringify({ isOpened: isChecked })
             });
 
-            if (!res.ok) throw new Error(await res.text());
+            if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `Lỗi ${res.status}`);
 
         } catch (e) {
             alert("Không thể thay đổi trạng thái: " + e.message);
@@ -677,7 +689,10 @@
             if (res.ok) {
                 alert("Đã mở cổng đăng ký tất cả!");
                 loadDanhSachLopPhan();
-            } else alert("Lỗi khi mở đăng ký hàng loạt!");
+            } else {
+                alert((await res.json().catch(() => ({}))).message || "Lỗi khi mở đăng ký hàng loạt!");
+                loadDanhSachLopPhan();
+            }
         } catch (e) { alert("Lỗi API: " + e.message); }
     }
 </script>

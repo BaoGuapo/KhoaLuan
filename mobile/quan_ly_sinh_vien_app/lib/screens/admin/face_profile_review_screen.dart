@@ -27,7 +27,7 @@ class _FaceProfileReviewScreenState extends State<FaceProfileReviewScreen> {
       _review!['daDuyet'] != true &&
       _review!['biTuChoi'] != true;
   bool get _hasImages =>
-      _review?['anhThe'] != null &&
+      (_review?['anhThe'] != null || _review?['duyetBangAnhMau'] == true) &&
       (_review?['anhDangKy'] as List?)?.length == 3;
 
   @override
@@ -154,7 +154,21 @@ class _FaceProfileReviewScreenState extends State<FaceProfileReviewScreen> {
                 Text(
                   'Ảnh thẻ được cập nhật bởi ${_review!['anhTheCapNhatBoi']}.',
                 ),
-              if (_review!['anhThe'] == null)
+              if (_review!['anhThe'] == null && _review!['anhTheMau'] != null) ...[
+                Image.network(
+                  _review!['anhTheMau'] as String,
+                  height: 240,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+                Text(
+                  _review!['duyetBangAnhMau'] == true
+                      ? 'Ảnh mẫu (chế độ demo): được duyệt khi chưa có ảnh thẻ thật.'
+                      : 'Ảnh mẫu, chưa có ảnh thẻ thật: không dùng để đối chiếu.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              if (_review!['anhThe'] == null && _review!['duyetBangAnhMau'] != true)
                 const Text(
                   'Cập nhật ảnh thẻ từ hồ sơ gốc tại trang Duyệt hồ sơ khuôn mặt trên cổng CBQL/Admin.',
                 ),

@@ -6,24 +6,36 @@
     const student = root.dataset.student === 'true';
     let stream, scanning = false, challenge, mode, frames = [], sessionId, qrExpires, sessionExpires, busy = false;
     let poll, scanFrame, farSeen = new Set(), farPrimed = false;
-    // Trình chiếu: lastQr giữ mã gần nhất để vẽ lại khi đổi kích thước; nextRefreshAt cho thanh đếm ngược.
-    const REFRESH_MS = 15000;
-    let lastQr = null, presentCount = 0, nextRefreshAt = 0, presenting = false, wakeLock = null;
+    // Mỗi mã QR sống đúng 15 giây theo đồng hồ máy chủ. qrExpires/sessionExpires đã quy đổi sang đồng hồ
+    // của trình duyệt (trừ độ lệch giờ), nên bộ đếm và thời điểm đổi mã khớp với hạn thật của mã.
+    const QR_LIFETIME_MS = 15000;
+    let lastQr = null, presentCount = 0, qrLifetime = QR_LIFETIME_MS, presenting = false, wakeLock = null;
     let liveRunning = false, captureRun = 0, guidanceTimer, poseGate;
 
     const message = (text, error = false) => { $('attendance-status').textContent = text; $('attendance-status').style.color = error ? '#b42318' : '#087443'; };
 
-    // Vị trí chỉ là thông tin kèm theo: từ chối quyền hay định vị hỏng thì vẫn
-    // điểm danh được, backend ghi lại là chưa xác minh.
+    // Điểm danh bắt buộc có vị trí: lấy ngay sau khi quét được QR, trước bước khuôn mặt. Không lấy được
+    // (tắt định vị, từ chối quyền, sai số quá lớn) thì báo lỗi và sinh viên quay lại bước quét QR.
+    const SAI_SO_TOI_DA_MET = 200;
+    let viTriDiemDanh = null;
     function layViTri() {
-        if (!navigator.geolocation || !window.isSecureContext) return Promise.resolve(null);
-        return new Promise(resolve => {
+        if (!navigator.geolocation || !window.isSecureContext)
+            return Promise.reject(new Error('Trình duyệt không hỗ trợ định vị. Hãy mở trang bằng HTTPS trên điện thoại có GPS.'));
+        return new Promise((resolve, reject) => {
             navigator.geolocation.getCurrentPosition(
-                p => resolve({ viDo: p.coords.latitude, kinhDo: p.coords.longitude, doChinhXacMet: p.coords.accuracy }),
-                () => resolve(null),
-                { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+                p => p.coords.accuracy > SAI_SO_TOI_DA_MET
+                    ? reject(new Error(`Vị trí chưa đủ chính xác (sai số khoảng ${Math.round(p.coords.accuracy)} m). Bật định vị chính xác, ra chỗ thoáng rồi quét lại mã QR.`))
+                    : resolve({ viDo: p.coords.latitude, kinhDo: p.coords.longitude, doChinhXacMet: p.coords.accuracy }),
+                e => reject(new Error(e.code === 1
+                    ? 'Bạn chưa cho phép truy cập vị trí. Hãy bật định vị và cấp quyền vị trí cho trang này rồi quét lại mã QR.'
+                    : 'Không lấy được vị trí. Hãy bật định vị (GPS) rồi quét lại mã QR.')),
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
         });
     }
+    // API trả thời gian UTC có khi thiếu hậu tố Z; thêm vào để trình duyệt đổi đúng sang giờ Việt Nam.
+    const gioUtc = value => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value}Z`);
+    const TRANG_THAI = { CoMat: 'Có mặt', DiTre: 'Đi trễ', Vang: 'Vắng', CoPhep: 'Vắng có phép', ChuaDiemDanh: 'Chưa điểm danh' };
+    const tenTrangThai = value => TRANG_THAI[value] || value || '—';
     const ghiChuViTri = result => result.ketQuaViTri === 'NgoaiKhuonVien'
         ? ` Lưu ý: vị trí của bạn cách cơ sở khoảng ${result.khoangCachMet} m, giảng viên sẽ thấy ghi chú này.`
         : '';
@@ -114,10 +126,10 @@
         try {
             if (Date.now() >= Date.parse(challenge.expiresAtUtc)) throw new Error('Lượt xác minh hết hạn. Hãy bắt đầu lại.');
             stopCamera(); message('Đang xác minh người thật và khuôn mặt…');
-            const viTri = mode === 'confirm' ? await layViTri() : null;
+            const viTri = mode === 'confirm' ? viTriDiemDanh : null;
             const result = await api(mode, { challengeId: challenge.challengeId, frames, consent: true, ...(viTri ? { viTri } : {}), ...(mode === 'enroll' ? { storeReviewPhotosConsent: true } : {}) });
             cancelCapture();
-            message((result.message || `Đã ghi nhận có mặt lúc ${new Date(result.thoiGianCheckInUtc).toLocaleTimeString('vi-VN')}.`) + ghiChuViTri(result));
+            message((result.message || `Đã ghi nhận có mặt lúc ${gioUtc(result.thoiGianCheckInUtc).toLocaleTimeString('vi-VN')}.`) + ghiChuViTri(result));
             if (mode === 'enroll') await loadProfile();
             if (mode === 'confirm') await loadHistory();
         } catch (e) { cancelCapture(); message(`${e.message} Hãy bắt đầu lại để lấy lượt xác minh mới.`, true); }
@@ -142,8 +154,13 @@
                     const data = context.getImageData(0, 0, canvas.width, canvas.height);
                     const code = jsQR(data.data, data.width, data.height);
                     if (code) {
-                        stopCamera(); busy = true; message('Đang kiểm tra tài khoản và lớp học…');
-                        try { const value = await api('scan', { qrToken: code.data }); await beginCapture(value, 'confirm'); message('Tài khoản thuộc lớp. Hãy thực hiện ba bước xác minh.'); }
+                        stopCamera(); busy = true; message('Đang lấy vị trí của bạn…');
+                        try {
+                            viTriDiemDanh = null;
+                            viTriDiemDanh = await layViTri();
+                            message('Đang kiểm tra tài khoản và lớp học…');
+                            const value = await api('scan', { qrToken: code.data }); await beginCapture(value, 'confirm'); message('Tài khoản thuộc lớp. Hãy thực hiện ba bước xác minh.');
+                        }
                         catch (e) { cancelCapture(); message(e.message, true); } finally { busy = false; }
                         return;
                     }
@@ -162,7 +179,7 @@
     async function loadHistory() {
         const rows = await api('my-results'); $('my-results').replaceChildren();
         for (const row of rows) {
-            const p = document.createElement('p'); p.textContent = `${new Date(row.ngayHoc).toLocaleDateString('vi-VN')} · ${row.maLopHocPhan} · ${row.tenMonHoc} · ${row.trangThai}${row.thoiGianCheckInUtc ? ` · ${new Date(row.thoiGianCheckInUtc).toLocaleTimeString('vi-VN')}` : ''}`;
+            const p = document.createElement('p'); p.textContent = `${new Date(row.ngayHoc).toLocaleDateString('vi-VN')} · ${row.maLopHocPhan} · ${row.tenMonHoc} · ${tenTrangThai(row.trangThai)}${row.thoiGianCheckInUtc ? ` · ${gioUtc(row.thoiGianCheckInUtc).toLocaleTimeString('vi-VN')}` : ''}`;
             $('my-results').append(p);
         }
         if (!rows.length) $('my-results').textContent = 'Chưa có kết quả điểm danh.';
@@ -180,27 +197,31 @@
     async function updateSession() {
         if (!sessionId) return;
         const value = await api('qr', undefined, { id: sessionId });
-        qrExpires = Date.parse(value.qrExpiresAtUtc); sessionExpires = Date.parse(value.sessionExpiresAtUtc);
+        const skew = Date.parse(value.serverNowUtc) - Date.now();
+        qrExpires = Date.parse(value.qrExpiresAtUtc) - skew; sessionExpires = Date.parse(value.sessionExpiresAtUtc) - skew;
+        qrLifetime = Math.max(1, Date.parse(value.qrExpiresAtUtc) - Date.parse(value.serverNowUtc));
         $('qr-area').hidden = false; $('qr-image').replaceChildren();
         new QRCode($('qr-image'), { text: value.qrToken, width: 300, height: 300, correctLevel: QRCode.CorrectLevel.M });
         $('session-title').textContent = `${value.maLopHocPhan} · ${value.tenMonHoc} · ${value.maBuoiHoc}`;
         $('close-session').disabled = false;
-        lastQr = value; nextRefreshAt = Date.now() + REFRESH_MS;
+        lastQr = value;
         if (presenting) renderPresentQr();
+        loadResults().catch(() => { });
+    }
+    async function loadResults() {
         const rows = await api('results', undefined, { id: sessionId }); $('attendance-results').replaceChildren();
         const present = rows.filter(row => row.trangThai === 'CoMat' || row.trangThai === 'DiTre');
         const far = present.filter(row => row.ketQuaViTri === 'NgoaiKhuonVien');
         for (const row of rows) {
             const tr = document.createElement('tr');
-            for (const value of [row.maSinhVien, row.hoTen, row.trangThai, row.thoiGianCheckIn ? new Date(row.thoiGianCheckIn).toLocaleTimeString('vi-VN') : '—']) {
+            for (const value of [row.maSinhVien, row.hoTen, tenTrangThai(row.trangThai), row.thoiGianCheckIn ? gioUtc(row.thoiGianCheckIn).toLocaleTimeString('vi-VN') : '—']) {
                 const td = document.createElement('td'); td.textContent = value; tr.append(td);
             }
             tr.append(viTriCell(row));
             if (far.includes(row)) tr.classList.add('row-warning');
             $('attendance-results').append(tr);
         }
-        const unverified = present.filter(row => !row.ketQuaViTri).length;
-        $('attendance-summary').textContent = `${present.length} có mặt · ${far.length} ngoài khuôn viên · ${unverified} chưa xác minh vị trí`;
+        $('attendance-summary').textContent = `${present.length} có mặt · ${far.length} ngoài khuôn viên`;
         presentCount = present.length; $('present-count').textContent = presentCount;
         // Báo một lần cho mỗi sinh viên mới bị GPS ghi nhận ở xa; lần tải đầu chỉ ghi nhớ, không báo dồn.
         const fresh = far.filter(row => !farSeen.has(row.maSinhVien));
@@ -215,13 +236,23 @@
         const badge = document.createElement('span');
         if (row.ketQuaViTri === 'NgoaiKhuonVien') { badge.className = 'badge badge-warning'; badge.textContent = `Cách ${Math.round(row.khoangCachMet)} m`; }
         else if (row.ketQuaViTri === 'TrongKhuonVien') { badge.className = 'badge badge-success'; badge.textContent = 'Trong khuôn viên'; }
-        else { badge.className = 'badge'; badge.textContent = 'Chưa xác minh'; }
+        else { td.textContent = '—'; return td; }
         td.append(badge); return td;
     }
+    // Đổi mã đúng lúc mã hiện tại hết hạn (không dùng setInterval cố định vì thời gian tải làm lệch nhịp).
+    function scheduleRefresh() {
+        clearTimeout(poll);
+        if (!sessionId || Date.now() >= sessionExpires) { showPresentEnded(); return; }
+        poll = setTimeout(() => Date.now() >= sessionExpires - 100
+            ? (($('qr-area').hidden = true), showPresentEnded(), message('Phiên điểm danh đã hết thời gian.'))
+            : updateSession().then(scheduleRefresh).catch(e => {
+            clearTimeout(poll); $('qr-area').hidden = true; message(e.message, true); showPresentEnded();
+        }), Math.max(0, qrExpires - Date.now()));
+    }
     async function resume(id) {
-        clearInterval(poll); sessionId = id; farSeen = new Set(); farPrimed = false;
+        clearTimeout(poll); sessionId = id; farSeen = new Set(); farPrimed = false;
         await updateSession();
-        poll = setInterval(() => updateSession().catch(e => { clearInterval(poll); $('qr-area').hidden = true; message(e.message, true); showPresentEnded(); }), REFRESH_MS);
+        scheduleRefresh();
     }
     // Kích thước mã theo khung nhìn thật; trang có zoom toàn cục (site.css) nên chia lại cho hệ số zoom.
     function renderPresentQr() {
@@ -236,9 +267,9 @@
     }
     function tickPresent() {
         if (!presenting || !sessionId) return;
-        const leftMs = Math.max(0, nextRefreshAt - Date.now());
+        const leftMs = Math.max(0, qrExpires - Date.now());
         $('present-qr-timer').textContent = `${Math.ceil(leftMs / 1000)} giây`;
-        $('present-qr-bar').style.width = `${(leftMs / REFRESH_MS) * 100}%`;
+        $('present-qr-bar').style.width = `${Math.min(100, (leftMs / qrLifetime) * 100)}%`;
         const sessionLeft = Math.max(0, sessionExpires - Date.now());
         $('present-session-timer').textContent = `${Math.floor(sessionLeft / 60000)}:${String(Math.floor(sessionLeft / 1000) % 60).padStart(2, '0')}`;
         if (sessionLeft === 0) showPresentEnded();
@@ -284,8 +315,8 @@
             const value = await api('open', { minutes }, { code: $('lesson').value }); await resume(value.sessionId); await loadLessons(); message('Đã mở phiên điểm danh.');
         });
         $('resume-session').onclick = () => guarded(async () => { const id = $('lesson').selectedOptions[0]?.dataset.sessionId; if (!id) throw new Error('Buổi học chưa có phiên đang mở.'); await resume(id); });
-        $('close-session').onclick = () => guarded(async () => { await api('close', {}, { id: sessionId }); clearInterval(poll); closePresent(); sessionId = null; lastQr = null; $('qr-area').hidden = true; $('close-session').disabled = true; await loadLessons(); message('Đã đóng phiên.'); });
-        setInterval(() => { if (sessionId && qrExpires) $('qr-countdown').textContent = `QR còn ${Math.max(0, Math.ceil((qrExpires - Date.now()) / 1000))} giây · Phiên còn ${Math.max(0, Math.ceil((sessionExpires - Date.now()) / 60000))} phút`; tickPresent(); }, 250);
+        $('close-session').onclick = () => guarded(async () => { await api('close', {}, { id: sessionId }); clearTimeout(poll); closePresent(); sessionId = null; lastQr = null; $('qr-area').hidden = true; $('close-session').disabled = true; await loadLessons(); message('Đã đóng phiên.'); });
+        setInterval(() => { if (sessionId && qrExpires) $('qr-countdown').textContent = `QR còn ${Math.max(0, Math.ceil((qrExpires - Date.now()) / 1000))} giây · Phiên còn ${Math.floor(Math.max(0, sessionExpires - Date.now()) / 60000)}:${String(Math.floor(Math.max(0, sessionExpires - Date.now()) / 1000) % 60).padStart(2, '0')}`; tickPresent(); }, 250);
         $('present-open').onclick = () => guarded(openPresent);
         $('present-close').onclick = closePresent;
         document.addEventListener('keydown', event => { if (presenting && event.key === 'Escape') closePresent(); });
@@ -295,7 +326,7 @@
         // Trình duyệt tự nhả khóa màn hình khi chuyển tab; quay lại thì xin lại.
         document.addEventListener('visibilitychange', async () => { if (presenting && !document.hidden) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { } } });
     }
-    window.addEventListener('pagehide', () => { stopCamera(); clearInterval(poll); frames = []; });
+    window.addEventListener('pagehide', () => { stopCamera(); clearTimeout(poll); frames = []; });
     document.addEventListener('visibilitychange', () => { if (document.hidden) cancelCapture(); });
 })();
 

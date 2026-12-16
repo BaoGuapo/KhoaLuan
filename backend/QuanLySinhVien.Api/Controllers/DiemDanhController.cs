@@ -20,7 +20,7 @@ public sealed class DiemDanhController(
     ILogger<DiemDanhController> logger) : ControllerBase
 {
     [HttpPost("buoi-hoc/{maBuoiHoc}/phien-diem-danh")]
-    [Authorize(Roles = RoleNames.GiangVien + "," + RoleNames.CanBoQuanLy + "," + RoleNames.Admin)]
+    [Authorize(Roles = RoleNames.GiangVien)]
     public async Task<ActionResult<object>> MoPhien(string maBuoiHoc, MoPhienRequest request, CancellationToken ct)
     {
         if (!await db.BuoiHocs.AnyAsync(x => x.MaBuoiHoc == maBuoiHoc, ct)) return NotFound();

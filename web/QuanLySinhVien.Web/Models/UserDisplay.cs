@@ -20,8 +20,8 @@ public static class UserDisplay
     /// <summary>Mã đăng nhập (mã sinh viên, mã giảng viên hoặc tài khoản quản trị).</summary>
     public static string MaDangNhap(this ClaimsPrincipal user) => user.Identity?.Name ?? string.Empty;
 
-    /// <summary>Số ảnh pravatar hợp lệ; dịch vụ chỉ có img=1 đến img=70.</summary>
-    private const int SoAnhMau = 70;
+    /// <summary>Ảnh mẫu lấy từ pravatar img=1 đến img=40 (mobile dùng cùng cách chọn).</summary>
+    private const int SoAnhMau = 40;
 
     /// <summary>
     /// Ảnh đại diện là ảnh thẻ chụp lúc nhập học. Route /anh-dai-dien trả ảnh thẻ nếu có,

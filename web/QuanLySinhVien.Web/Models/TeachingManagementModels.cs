@@ -36,6 +36,24 @@ public sealed class TeachingAssignmentModel
     public int TietKetThuc { get; set; }
     public string MaPhong { get; set; } = string.Empty;
     public string TenPhong { get; set; } = string.Empty;
+    public List<TeachingSessionDateModel> BuoiHoc { get; set; } = [];
+}
+
+public sealed class TeachingSessionDateModel
+{
+    public string MaBuoiHoc { get; set; } = string.Empty;
+    public DateTime NgayHoc { get; set; }
+    public string TrangThai { get; set; } = string.Empty;
+}
+
+/// <summary>Lịch giảng dạy xếp theo tuần như thời khóa biểu sinh viên.</summary>
+public sealed class LecturerScheduleViewModel
+{
+    public IReadOnlyCollection<TeachingAssignmentModel> PhanCong { get; set; } = [];
+    public DateTime WeekStart { get; set; }
+    public DateTime Today { get; set; }
+    /// <summary>Tuần gần nhất (từ tuần này trở đi) có buổi dạy, để gợi ý khi tuần đang xem trống.</summary>
+    public DateTime? NextTeachingWeek { get; set; }
 }
 
 public sealed class LecturerAssignmentWorkspaceModel
@@ -179,4 +197,40 @@ public sealed class ClassGradeRowModel
     public string? DiemChu { get; set; }
     public bool CamThi { get; set; }
     public int SoBuoiVang { get; set; }
+}
+
+/// <summary>Lớp học phần đã công bố điểm, để phòng đào tạo chọn lớp cần sửa điểm.</summary>
+public sealed class PublishedGradeClassModel
+{
+    public string MaLopHocPhan { get; set; } = "";
+    public string MaMonHoc { get; set; } = "";
+    public string TenMonHoc { get; set; } = "";
+    public string MaHocKy { get; set; } = "";
+    public string TenHocKy { get; set; } = "";
+    public string HoTenGiangVien { get; set; } = "";
+    public int SiSo { get; set; }
+    public int SoLanSua { get; set; }
+}
+
+/// <summary>Một lần phòng đào tạo sửa điểm đã công bố.</summary>
+public sealed class GradeAdjustmentModel
+{
+    public string MaSinhVien { get; set; } = "";
+    public string HoTen { get; set; } = "";
+    public decimal? DiemTongKetCu { get; set; }
+    public string? DiemChuCu { get; set; }
+    public decimal DiemTongKetMoi { get; set; }
+    public string DiemChuMoi { get; set; } = "";
+    public string LyDo { get; set; } = "";
+    public string NguoiSua { get; set; } = "";
+    public DateTime SuaLucUtc { get; set; }
+}
+
+/// <summary>Trang sửa điểm của CBQL: danh sách lớp đã công bố, hoặc bảng điểm một lớp kèm lịch sử sửa.</summary>
+public sealed class GradeAdjustmentPageViewModel
+{
+    public IReadOnlyCollection<PublishedGradeClassModel> Lop { get; init; } = [];
+    public ClassGradeSheetModel? BangDiem { get; init; }
+    public IReadOnlyCollection<GradeAdjustmentModel> LichSu { get; init; } = [];
+    public string? TuKhoa { get; init; }
 }

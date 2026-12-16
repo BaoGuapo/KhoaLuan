@@ -71,10 +71,9 @@ builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSett
 builder.Services.Configure<FaceRecognitionOptions>(builder.Configuration.GetSection(FaceRecognitionOptions.SectionName));
 builder.Services.AddSingleton(builder.Configuration.GetSection(CampusLocationSettings.SectionName)
     .Get<CampusLocationSettings>() ?? new CampusLocationSettings());
-// Chế độ demo chỉ có hiệu lực ở Development để không thể vô tình bật trên môi trường thật.
-builder.Services.AddSingleton(builder.Environment.IsDevelopment()
-    ? builder.Configuration.GetSection(AttendanceDemoSettings.SectionName).Get<AttendanceDemoSettings>() ?? new AttendanceDemoSettings()
-    : new AttendanceDemoSettings());
+// Đọc ở mọi môi trường: appsettings.json bật BoQuaKhungGio để giảng viên mở phiên điểm danh bất kỳ lúc nào.
+builder.Services.AddSingleton(builder.Configuration.GetSection(AttendanceDemoSettings.SectionName)
+    .Get<AttendanceDemoSettings>() ?? new AttendanceDemoSettings());
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IAccountProvisioningService, AccountProvisioningService>();
 builder.Services.AddScoped<UserManagementService>();
@@ -101,6 +100,8 @@ builder.Services.AddSingleton(builder.Configuration.GetSection("Email").Get<Emai
 builder.Services.AddSingleton<EmailQueue>();
 builder.Services.AddSingleton<IEmailSender>(x => x.GetRequiredService<EmailQueue>());
 builder.Services.AddHostedService<EmailBackgroundSender>();
+// Ngưỡng chuyên cần theo tỉ lệ buổi vắng (mặc định cảnh báo từ 10%, cấm thi khi vắng quá 20%).
+builder.Services.AddSingleton(builder.Configuration.GetSection("AttendanceWarning").Get<AttendanceWarningOptions>() ?? new AttendanceWarningOptions());
 builder.Services.AddScoped<AttendanceFinalizer>();
 builder.Services.AddHostedService<AutoFinalizeAttendanceService>();
 builder.Services.AddScoped<AttendanceEmailNotifier>();

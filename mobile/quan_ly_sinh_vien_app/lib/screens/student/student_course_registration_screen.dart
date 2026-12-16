@@ -92,9 +92,43 @@ class _StudentCourseRegistrationScreenState
     }
   }
 
-  void _showCancellationUnavailable() => _showMessage(
-        'Backend GitHub hiện chưa có API hủy đăng ký học phần.',
-      );
+  Set<String> _startedCodes() =>
+      (_selected?['danhSachHocPhan'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .where((course) => course['daBatDauHoc'] == true)
+          .map((course) => '${course['maLopHocPhan']}')
+          .toSet();
+
+  Future<void> _cancel(Map<String, dynamic> course) async {
+    final code = '${course['maLopHocPhan'] ?? ''}';
+    if (code.isEmpty || _busySections.contains(code)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hủy học phần'),
+        content: Text('Hủy lớp $code — ${course['tenMonHoc'] ?? ''}?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Không')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Hủy lớp')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busySections.add(code));
+    try {
+      await _service.cancel(code);
+      await _loadAll();
+      if (mounted) _showMessage('Đã hủy lớp $code.');
+    } catch (error) {
+      if (mounted) _showMessage(_message(error));
+    } finally {
+      if (mounted) setState(() => _busySections.remove(code));
+    }
+  }
 
   String _message(Object error) => error is StudentRegistrationException
       ? error.message
@@ -300,6 +334,7 @@ class _StudentCourseRegistrationScreenState
   Widget _groupRow(Map<String, dynamic> group, String selectedCode) {
     final code = '${group['maLopHocPhan'] ?? ''}';
     final registered = group['daDangKy'] == true || code == selectedCode;
+    final started = _startedCodes().contains(code);
     final capacity = _int(group['siSoToiDa']);
     final enrolled = _int(group['siSoHienTai']);
     final full = _int(group['conTrong']) <= 0;
@@ -353,10 +388,17 @@ class _StudentCourseRegistrationScreenState
                       fontSize: 11,
                       color:
                           full ? AppColors.danger : AppColors.textSecondary))),
-          if (registered)
+          if (registered && started)
+            const Text('Đã bắt đầu học',
+                style: TextStyle(
+                    fontSize: 12, color: AppColors.textSecondary))
+          else if (registered)
             TextButton(
-                onPressed: _showCancellationUnavailable,
-                child: const Text('Không thể hủy'))
+                onPressed: _busySections.contains(code)
+                    ? null
+                    : () => _cancel({...group, 'tenMonHoc': group['tenMonHoc'] ?? ''}),
+                style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+                child: const Text('Hủy lớp'))
           else
             FilledButton.tonal(
                 onPressed: full || !canRegister || _busySections.contains(code)
@@ -398,9 +440,16 @@ class _StudentCourseRegistrationScreenState
                   style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(
                   '${course['tenNhom'] ?? ''}  ·  ${course['tongSoTinChi'] ?? 0} tín chỉ  ·  ${course['giangVien'] ?? ''}'),
-              trailing: IconButton(
-                tooltip: 'Backend hiện chưa hỗ trợ hủy đăng ký',
-                onPressed: _showCancellationUnavailable,
+              trailing: course['daBatDauHoc'] == true
+                  ? const Tooltip(
+                      message: 'Học phần đã bắt đầu học, không thể hủy',
+                      child: Icon(Icons.lock_outline,
+                          color: AppColors.textSecondary))
+                  : IconButton(
+                tooltip: 'Hủy học phần',
+                onPressed: _busySections.contains('${course['maLopHocPhan']}')
+                    ? null
+                    : () => _cancel(course),
                 icon: const Icon(Icons.remove_circle_outline,
                     color: AppColors.danger),
               ),

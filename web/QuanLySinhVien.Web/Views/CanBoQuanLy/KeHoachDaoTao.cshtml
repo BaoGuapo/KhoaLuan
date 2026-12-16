@@ -130,6 +130,22 @@
     .btn-action-edit:hover { background-color: #0d6efd; color: #ffffff; }
     .btn-action-delete { color: #dc3545; border-color: #dc3545; }
     .btn-action-delete:hover { background-color: #dc3545; color: #ffffff; }
+    .btn-action-excel { color: #198754; border-color: #198754; }
+    .btn-action-excel:hover { background-color: #198754; color: #ffffff; }
+    .btn-action-excel:disabled { opacity: .5; }
+    /* Trang này không nạp Bootstrap CSS: các phần thêm cho nhập Excel dùng lớp riêng dưới đây. */
+    .khoa-list-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .btn-excel-outline {
+        display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border-radius: 20px;
+        border: 1.5px solid #198754; color: #198754; background: #fff; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+    }
+    .btn-excel-outline:hover { background: #198754; color: #fff; }
+    .excel-hint { font-size: 0.82rem; color: #6c757d; margin-bottom: 10px; line-height: 1.45; }
+    .action-group { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; }
+    .mon-list-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+    .mon-list-toolbar .title { font-weight: 700; color: #6c757d; font-size: 0.9rem; }
+    .mon-list-toolbar .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .chk-all-label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; font-weight: 600; color: #005b9f; cursor: pointer; margin: 0; }
 
     .badge-bat-buoc {
         background-color: #146c43;
@@ -293,15 +309,26 @@
 
             <!-- CỘT PHẢI: BẢNG KHÓA HỌC -->
             <div class="col-table">
-                <p class="fw-bold mb-3 text-muted">Danh sách Khóa học đã lưu (CSDL)</p>
+                <div class="khoa-list-toolbar">
+                    <p class="fw-bold text-muted" style="margin:0;">Danh sách Khóa học đã lưu (CSDL)</p>
+                    <button type="button" class="btn-excel-outline" onclick="taiFileMauMonHoc()" title="File mẫu gồm đủ các cột thông tin của một môn học">
+                        <i class="bi bi-download"></i> Tải file mẫu Excel
+                    </button>
+                </div>
+                <div class="excel-hint">
+                    Nhấn <i class="bi bi-file-earmark-excel" style="color:#198754;"></i> ở dòng khóa học để nhập danh sách môn của khóa đó từ Excel.
+                    Mỗi dòng phải đủ: Mã môn học, Tên môn học, Mã ngành, Số tín chỉ, Số tiết lý thuyết, Số tiết thực hành, Phân loại (Bắt buộc/Tự chọn), Học kỳ (1, 2, 3...).
+                    Nhập lại file mới sẽ thay toàn bộ danh sách môn của khóa.
+                </div>
+                <input type="file" id="fileExcelMonHocKhoa" accept=".xlsx,.xls" hidden style="display:none" onchange="nhapExcelMonHocKhoa(event)" />
                 <div class="table-responsive subject-list">
                     <table class="table table-hover table-custom mb-0 text-center" style="font-size:0.9rem;">
                         <thead class="sticky-top bg-white">
                             <tr>
                                 <th width="20%">MÃ KHÓA</th>
-                                <th width="35%" class="text-start">TÊN KHÓA</th>
-                                <th width="25%" class="text-start">NGÀNH</th>
-                                <th width="20%">THAO TÁC</th>
+                                <th width="34%" class="text-start">TÊN KHÓA</th>
+                                <th width="16%" class="text-start">NGÀNH</th>
+                                <th width="30%">THAO TÁC</th>
                             </tr>
                         </thead>
                         <tbody id="tbodyDsKhoaHoc">
@@ -327,63 +354,25 @@
 
                 <div class="form-group-inline">
                     <label>Khai báo Học kỳ</label>
-                    <select class="form-select" id="cboHocKyF2"></select>
+                    <select class="form-select" id="cboHocKyF2" onchange="onChonHocKyF2()"></select>
                 </div>
 
-                <!-- RADIO CHỌN NGUỒN MÔN HỌC -->
-                <div class="form-group-inline align-items-start">
-                    <label class="mt-1">Phương thức chọn:</label>
-                    <div class="d-flex gap-4 p-2 bg-light border rounded" style="flex: 1; max-width: 450px;">
-                        <div class="form-check mb-0">
-                            <input class="form-check-input" type="radio" name="radNguonMon" id="radTuCSDL" value="csdl" checked onchange="chuyenNguonMon()">
-                            <label class="form-check-label fw-semibold text-primary" for="radTuCSDL" style="cursor:pointer;">
-                                <i class="bi bi-database me-1"></i> Chọn từ danh sách CSDL
-                            </label>
-                        </div>
-                        <div class="form-check mb-0">
-                            <input class="form-check-input" type="radio" name="radNguonMon" id="radTuExcel" value="excel" onchange="chuyenNguonMon()">
-                            <label class="form-check-label fw-semibold text-success" for="radTuExcel" style="cursor:pointer;">
-                                <i class="bi bi-file-earmark-excel me-1"></i> Nhập từ file Excel
-                            </label>
-                        </div>
-                    </div>
+                <!-- MÔN CỦA RIÊNG KHÓA ĐANG CHỌN (đã nhập từ Excel ở bước 1) -->
+                <div class="mon-list-toolbar">
+                    <span class="title">Môn học của khóa cho học kỳ đang chọn (chưa xếp vào kế hoạch):</span>
+                    <span class="tools">
+                        <label class="chk-all-label" id="lblChonTatCaMon" style="display:none;">
+                            <input type="checkbox" id="chkChonTatCaMon" onchange="chonTatCaMonF2(this.checked)" style="width:16px; height:16px;"> Chọn tất cả
+                        </label>
+                        <button type="button" class="btn-excel-outline" id="btnNhapLaiExcelF2" style="display:none;"
+                                onclick="chonFileExcelChoKhoa(document.getElementById('cboKhoaF2').value)" title="Danh sách chưa đúng: nhập lại file Excel của khóa này">
+                            <i class="bi bi-arrow-repeat"></i> Nhập lại Excel
+                        </button>
+                    </span>
                 </div>
-
-                <!-- NGUỒN 1: CHỌN TỪ CSDL -->
-                <div id="vungCSDL_Container" style="display: block;">
-                    <div class="mt-3 mb-2 fw-bold text-muted" style="font-size: 0.9rem;">Danh sách Môn học chưa chọn trong CSDL:</div>
-                    <div class="subject-list" id="vungChonMonF2">
-                        <div class="text-center p-4 text-muted" style="font-size: 0.9rem;">
-                            Vui lòng chọn Khóa học và Học kỳ ở trên để tải danh sách môn học.
-                        </div>
-                    </div>
-                </div>
-
-                <!-- NGUỒN 2: NHẬP TỪ EXCEL -->
-                <div id="vungExcel_Container" style="display: none;">
-                    <div class="mt-3 mb-2 fw-bold text-muted d-flex justify-content-between align-items-center" style="font-size: 0.9rem;">
-                        <span>Tải lên file Excel danh sách môn học:</span>
-                        <input type="file" id="fileExcelKeHoach" accept=".xlsx, .xls" class="form-control form-control-sm" style="max-width: 250px;" onchange="docExcelKeHoach(event)" />
-                    </div>
-                    
-                    <div class="subject-list p-0">
-                        <table class="table table-hover table-custom mb-0 text-center align-middle" style="font-size:0.85rem;">
-                            <thead class="sticky-top bg-white">
-                                <tr>
-                                    <th width="8%"><input type="checkbox" id="chkSelectAllExcel" onchange="toggleSelectAllExcel(this)" style="width:16px; height:16px;"></th>
-                                    <th width="16%">MÃ MÔN</th>
-                                    <th width="32%" class="text-start">TÊN MÔN HỌC</th>
-                                    <th width="14%">NGÀNH</th>
-                                    <th width="8%">STC</th>
-                                    <th width="7%">LT</th>
-                                    <th width="7%">TH</th>
-                                    <th width="8%">LOẠI</th>
-                                </tr>
-                            </thead>
-                            <tbody id="tbodyExcelPreview">
-                                <tr><td colspan="8" class="text-muted p-4">Chưa chọn file Excel. Vui lòng chọn file .xlsx ở trên.</td></tr>
-                            </tbody>
-                        </table>
+                <div class="subject-list" id="vungChonMonF2">
+                    <div class="text-center p-4 text-muted" style="font-size: 0.9rem;">
+                        Vui lòng chọn Khóa học và Học kỳ ở trên để tải danh sách môn học của khóa.
                     </div>
                 </div>
 
@@ -416,30 +405,139 @@
     const API_BASE_URL = "@Url.Content("~/quan-ly-dao-tao/api")";
     let dsKhoaHocCache = [];
     let dsNganhCache = [];
-    let dsMonHocCache = [];
-    let dsExcelImportedCache = [];
+    let maKhoaDangNhapExcel = null;
 
     let dbKeHoachDaoTao = JSON.parse(localStorage.getItem("KeHoachDaoTaoStorage")) || {};
 
     document.addEventListener("DOMContentLoaded", function() {
-        chuyenNguonMon();
         loadNganhDaoTao();
         loadDanhSachKhoaHoc();
-        loadTatCaMonHoc();
+        // Kế hoạch đã chốt trước đây chỉ nằm trong trình duyệt: ghi lại vào chương trình đào tạo của hệ thống.
+        Object.keys(dbKeHoachDaoTao).forEach(maKhoa => dongBoKeHoachLenCsdl(maKhoa));
     });
 
-    // 1. Chuyển nguồn môn học
-    function chuyenNguonMon() {
-        const isExcel = document.getElementById('radTuExcel').checked;
-        const vungCSDL = document.getElementById('vungCSDL_Container');
-        const vungExcel = document.getElementById('vungExcel_Container');
+    // "Nam3_HK2" → học kỳ thứ 6 của chương trình; học kỳ hè (HK3) tính sau HK2 của năm đó.
+    function thuTuHocKyTuKhoa(hkKey) {
+        const m = /^Nam(\d+)_HK([123])$/.exec(hkKey || '');
+        if (!m) return 0;
+        const nam = parseInt(m[1]), hk = parseInt(m[2]);
+        return hk <= 2 ? (nam - 1) * 2 + hk : nam * 2;
+    }
 
-        if (isExcel) {
-            vungCSDL.style.display = 'none';
-            vungExcel.style.display = 'block';
-        } else {
-            vungCSDL.style.display = 'block';
-            vungExcel.style.display = 'none';
+    // Ghi kế hoạch của một khóa vào chương trình đào tạo trong CSDL để sinh viên khóa đó đăng ký được các môn này.
+    async function dongBoKeHoachLenCsdl(maKhoa) {
+        const keHoach = dbKeHoachDaoTao[maKhoa] || {};
+        const hocKys = Object.keys(keHoach).map(hkKey => ({
+            thuTuHocKy: thuTuHocKyTuKhoa(hkKey),
+            monHocs: (keHoach[hkKey].danhSachMon || []).map(m => ({ maMonHoc: m.maMonHoc || m.MaMonHoc, laMonTuChon: !!m.laMonTuChon }))
+        })).filter(x => x.thuTuHocKy > 0 && x.monHocs.length > 0);
+        if (hocKys.length === 0) return true;
+        try {
+            const rootApi = typeof API_BASE !== 'undefined' ? API_BASE : API_BASE_URL;
+            const res = await fetch(`${rootApi}/KhoaHoc/${encodeURIComponent(maKhoa)}/ke-hoach-dao-tao`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hocKys)
+            });
+            return res.ok;
+        } catch (e) { return false; }
+    }
+
+    const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    // 1. NHẬP DANH SÁCH MÔN HỌC CỦA MỘT KHÓA TỪ EXCEL
+    // Các cột bắt buộc (đủ thông tin một môn trong bảng MonHoc; tín chỉ LT/TH được tính từ số tiết).
+    const COT_EXCEL_MON = [
+        { key: 'maMonHoc', ten: 'Mã môn học', alias: ['ma mon hoc', 'ma mon', 'mamonhoc', 'mamon'] },
+        { key: 'tenMonHoc', ten: 'Tên môn học', alias: ['ten mon hoc', 'ten mon', 'tenmonhoc'] },
+        { key: 'maNganh', ten: 'Mã ngành', alias: ['ma nganh', 'manganh', 'nganh'] },
+        { key: 'soTinChi', ten: 'Số tín chỉ', alias: ['so tin chi', 'so tc', 'sotinchi', 'stc'] },
+        { key: 'soTietLyThuyet', ten: 'Số tiết lý thuyết', alias: ['so tiet ly thuyet', 'so tiet lt', 'tiet lt', 'sotietlythuyet'] },
+        { key: 'soTietThucHanh', ten: 'Số tiết thực hành', alias: ['so tiet thuc hanh', 'so tiet th', 'tiet th', 'sotietthuchanh'] },
+        { key: 'phanLoai', ten: 'Phân loại', alias: ['phan loai', 'phanloai', 'loai mon', 'loai'] },
+        { key: 'hocKy', ten: 'Học kỳ', alias: ['hoc ky', 'hocky', 'hk', 'ky', 'hoc ky du kien'] }
+    ];
+    const khongDau = s => String(s ?? '').trim().toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ');
+
+    function taiFileMauMonHoc() {
+        const ws = XLSX.utils.aoa_to_sheet([
+            COT_EXCEL_MON.map(c => c.ten),
+            ['CNTT101', 'Nhập môn lập trình', 'CNTT', 3, 30, 30, 'Bắt buộc', 1],
+            ['CNTT205', 'Phát triển ứng dụng web', 'CNTT', 3, 30, 30, 'Tự chọn', 2]
+        ]);
+        ws['!cols'] = [{ wch: 14 }, { wch: 34 }, { wch: 10 }, { wch: 11 }, { wch: 17 }, { wch: 17 }, { wch: 11 }, { wch: 9 }];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'MonHoc');
+        XLSX.writeFile(wb, 'mau_danh_sach_mon_hoc.xlsx');
+    }
+
+    function chonFileExcelChoKhoa(maKhoa) {
+        maKhoaDangNhapExcel = maKhoa;
+        const input = document.getElementById('fileExcelMonHocKhoa');
+        input.value = '';
+        input.click();
+    }
+
+    async function nhapExcelMonHocKhoa(event) {
+        const file = event.target.files[0];
+        const maKhoa = maKhoaDangNhapExcel;
+        event.target.value = '';
+        if (!file || !maKhoa) return;
+
+        let rows;
+        try {
+            const workbook = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const bang = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '', blankrows: false });
+            if (bang.length < 2) return alert('File Excel không có dòng môn học nào.');
+
+            // Dò vị trí từng cột theo tiêu đề ở dòng đầu (không phân biệt hoa thường, có dấu hay không).
+            const tieuDe = bang[0].map(khongDau);
+            const viTri = {}, thieuCot = [];
+            COT_EXCEL_MON.forEach(c => {
+                const i = tieuDe.findIndex(h => h === khongDau(c.ten) || c.alias.includes(h));
+                if (i < 0) thieuCot.push(c.ten); else viTri[c.key] = i;
+            });
+            if (thieuCot.length) return alert(`File Excel thiếu cột: ${thieuCot.join(', ')}.\nChưa tải lên môn học nào. Hãy dùng "Tải file mẫu Excel".`);
+
+            rows = [];
+            bang.slice(1).forEach((dong, idx) => {
+                if (dong.every(v => String(v).trim() === '')) return;
+                const row = { dong: idx + 2 };
+                COT_EXCEL_MON.forEach(c => row[c.key] = String(dong[viTri[c.key]] ?? '').trim());
+                rows.push(row);
+            });
+            if (rows.length === 0) return alert('File Excel không có dòng môn học nào.');
+        } catch (e) {
+            return alert('Không đọc được file Excel: ' + e.message);
+        }
+
+        const nut = document.querySelector(`[data-excel-khoa="${CSS.escape(maKhoa)}"]`);
+        if (nut) nut.disabled = true;
+        try {
+            const rootApi = typeof API_BASE !== 'undefined' ? API_BASE : API_BASE_URL;
+            const res = await fetch(`${rootApi}/KhoaHoc/${encodeURIComponent(maKhoa)}/mon-hoc/nhap-excel`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rows)
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                const loi = data.loi || [];
+                const hien = loi.slice(0, 15).join('\n') + (loi.length > 15 ? `\n... và ${loi.length - 15} lỗi khác.` : '');
+                return alert((data.message || `Nhập Excel thất bại (lỗi ${res.status}).`) + (hien ? '\n\n' + hien : ''));
+            }
+            const trung = data.trung || [];
+            const theoKy = (data.theoHocKy || []).map(x => `HK${x.hocKy}: ${x.soMon} môn`).join(', ');
+            alert(`Đã nhập danh sách môn cho khóa ${maKhoa} (thay danh sách cũ của khóa).\n`
+                + (theoKy ? `- Theo học kỳ: ${theoKy}.\n` : '')
+                + `- Thêm mới vào danh sách môn học: ${data.themMoi} môn.\n`
+                + `- Trùng môn đã có (không thêm lại, vẫn gắn vào khóa): ${trung.length} môn.`
+                + (trung.length ? '\n  ' + trung.slice(0, 15).join('\n  ') + (trung.length > 15 ? '\n  ...' : '') : '')
+                + `\n- Tổng số môn của khóa: ${data.soMonCuaKhoa ?? ''}`);
+            delete dsMonCuaKhoaCache[maKhoa];
+            if (document.getElementById('cboKhoaF2').value === maKhoa && document.getElementById('cboHocKyF2').value)
+                await loadMonHocCuaKhoa(maKhoa);
+        } catch (e) {
+            alert('Không kết nối được máy chủ, chưa nhập được danh sách môn.');
+        } finally {
+            if (nut) nut.disabled = false;
         }
     }
 
@@ -473,19 +571,6 @@
         }
     }
 
-    // 4. Tải tất cả môn học từ CSDL
-    async function loadTatCaMonHoc() {
-        try {
-            const rootApi = typeof API_BASE !== 'undefined' ? API_BASE : API_BASE_URL;
-            let res = await fetch(`${rootApi}/MonHoc`);
-            if (res.ok) {
-                dsMonHocCache = await res.json();
-            }
-        } catch (e) {
-            console.error("Lỗi tải môn học:", e);
-        }
-    }
-
     // 5. Load danh sách Khóa học
     async function loadDanhSachKhoaHoc() {
         const tbody = document.getElementById('tbodyDsKhoaHoc');
@@ -516,12 +601,18 @@
                         <td class="text-start fw-medium text-dark">${k.tenKhoa}</td>
                         <td class="text-start">${k.tenNganh || k.maNganh}</td>
                         <td>
-                            <button class="btn-action-icon btn-action-edit me-1" onclick="moSuaKhoaHoc('${k.maKhoa}')" title="Sửa">
+                            <div class="action-group">
+                            <button class="btn-action-icon btn-action-excel" data-excel-khoa="${escapeHtml(k.maKhoa)}"
+                                    onclick="chonFileExcelChoKhoa(this.dataset.excelKhoa)" title="Nhập danh sách môn của khóa từ Excel">
+                                <i class="bi bi-file-earmark-excel"></i>
+                            </button>
+                            <button class="btn-action-icon btn-action-edit" onclick="moSuaKhoaHoc('${k.maKhoa}')" title="Sửa">
                                 <i class="bi bi-pencil"></i>
                             </button>
                             <button class="btn-action-icon btn-action-delete" onclick="xoaKhoaHoc('${k.maKhoa}')" title="Xóa">
                                 <i class="bi bi-trash"></i>
                             </button>
+                            </div>
                         </td>
                     </tr>`;
 
@@ -547,9 +638,16 @@
         document.getElementById('cboXemKhoaPhai').value = maKhoaSelected;
         hienThiKeHoachDaLuuBenPhai();
 
-        // Nạp các môn thuộc ngành NHƯNG LOẠI BỎ những môn đã được khóa này chốt
-        loadMonHocTheoNganh(k.maNganh, maKhoaSelected);
+        // Đổi khóa thì chọn lại học kỳ; danh sách môn của khóa chỉ hiện khi đã chọn học kỳ.
         capNhatDanhSachHocKyF2(k.thoiGianDaoTao, k.namBatDau);
+        hienCongCuDanhSachMon(maKhoaSelected, false);
+        document.getElementById('vungChonMonF2').innerHTML =
+            '<div class="text-center p-4 text-muted" style="font-size: 0.9rem;">Chọn Học kỳ cần lập để hiện các môn của khóa này.</div>';
+    }
+
+    function onChonHocKyF2() {
+        const maKhoa = document.getElementById('cboKhoaF2').value;
+        if (maKhoa) loadMonHocCuaKhoa(maKhoa);
     }
 
     // 7. Cập nhật Options Học kỳ
@@ -581,133 +679,91 @@
         document.getElementById('cboHocKyF2').innerHTML = optionsHtml;
     }
 
-    // 8. Nạp môn CSDL (LỌC BỎ CÁC MÔN ĐÃ ĐƯỢC CHỐT CỦA KHÓA NÀY)
-    function loadMonHocTheoNganh(maNganh, maKhoa) {
-        let vungChonMon = document.getElementById('vungChonMonF2');
-        vungChonMon.innerHTML = '';
+    // 8. Nạp môn CỦA RIÊNG KHÓA (đã nhập từ Excel ở bước 1), bỏ các môn khóa này đã xếp vào học kỳ.
+    let dsMonCuaKhoaCache = {};
+    async function loadMonHocCuaKhoa(maKhoa) {
+        const vungChonMon = document.getElementById('vungChonMonF2');
+        if (!dsMonCuaKhoaCache[maKhoa]) {
+            vungChonMon.innerHTML = '<div class="text-center p-4 text-muted">Đang tải môn học của khóa...</div>';
+            try {
+                const rootApi = typeof API_BASE !== 'undefined' ? API_BASE : API_BASE_URL;
+                const res = await fetch(`${rootApi}/KhoaHoc/${encodeURIComponent(maKhoa)}/mon-hoc`);
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.message || `lỗi ${res.status}`);
+                }
+                dsMonCuaKhoaCache[maKhoa] = await res.json();
+            } catch (e) {
+                vungChonMon.innerHTML = `<div class="text-center p-4 text-danger">Không tải được môn học của khóa: ${escapeHtml(e.message)}</div>`;
+                return;
+            }
+        }
+        // Người dùng đã đổi sang khóa khác trong lúc chờ tải.
+        if (document.getElementById('cboKhoaF2').value !== maKhoa) return;
 
-        // Lấy danh sách các môn đã được chốt của khóa hiện tại
-        let listMonDaChot = getAllMonDaChotCuaKhoa(maKhoa);
-        let setMaMonDaChot = new Set(listMonDaChot.map(m => (m.maMonHoc || m.MaMonHoc || '').toLowerCase()));
-
-        // Lọc môn thuộc ngành VÀ CHƯA CÓ trong danh sách đã chốt của khóa này
-        let listMon = dsMonHocCache.filter(m => {
-            let nganhMatch = (m.maNganh || m.MaNganh || '') === maNganh || !m.maNganh;
-            let maMonStr = (m.maMonHoc || m.MaMonHoc || '').toLowerCase();
-            let chưaChốt = !setMaMonDaChot.has(maMonStr);
-            return nganhMatch && chưaChốt;
-        });
-
-        if (listMon.length === 0) {
-            vungChonMon.innerHTML = '<div class="text-center p-4 text-muted">Tất cả môn học thuộc ngành này đã được phân bổ vào Kế hoạch đào tạo của khóa!</div>';
+        const tatCa = dsMonCuaKhoaCache[maKhoa];
+        hienCongCuDanhSachMon(maKhoa, false);
+        if (tatCa.length === 0) {
+            vungChonMon.innerHTML = `<div class="text-center p-4 text-muted">Khóa ${escapeHtml(maKhoa)} chưa có môn học nào.<br>
+                Hãy nhấn <i class="bi bi-file-earmark-excel text-success"></i> ở dòng khóa này trong bảng Danh sách Khóa học để nhập danh sách môn từ Excel.</div>`;
             return;
         }
 
-        listMon.forEach(mon => {
-            let maMon = mon.maMonHoc || mon.MaMonHoc;
-            let tenMon = mon.tenMonHoc || mon.TenMonHoc;
-            let tinChi = mon.soTinChi ?? mon.SoTinChi ?? 3;
-            let nganhObj = dsNganhCache.find(n => n.maNganh === (mon.maNganh || mon.MaNganh));
-            let tenNganh = nganhObj ? nganhObj.tenNganh : (mon.maNganh || 'Đại cương');
-            let laTuChon = mon.laMonTuChon ?? mon.LaMonTuChon ?? false;
+        // Chỉ hiện các môn mà file Excel xếp vào đúng học kỳ đang chọn, để CBQL đối chiếu lại trước khi chốt.
+        const hocKy = thuTuHocKyTuKhoa(document.getElementById('cboHocKyF2').value);
+        const daChot = new Set(getAllMonDaChotCuaKhoa(maKhoa).map(m => (m.maMonHoc || m.MaMonHoc || '').toLowerCase()));
+        const cuaKy = tatCa.filter(m => m.thuTuHocKy === hocKy);
+        const listMon = cuaKy.filter(m => !daChot.has((m.maMonHoc || '').toLowerCase()));
+        if (cuaKy.length === 0) {
+            vungChonMon.innerHTML = `<div class="text-center p-4 text-muted">File Excel của khóa không có môn nào cho học kỳ ${hocKy}.<br>
+                Nếu chưa đúng, sửa cột "Học kỳ" trong file rồi bấm "Nhập lại Excel".</div>`;
+            return;
+        }
+        if (listMon.length === 0) {
+            vungChonMon.innerHTML = `<div class="text-center p-4 text-muted">Tất cả ${cuaKy.length} môn của học kỳ ${hocKy} đã được chốt vào Kế hoạch đào tạo!</div>`;
+            return;
+        }
+        hienCongCuDanhSachMon(maKhoa, true);
 
-            vungChonMon.innerHTML += `
+        vungChonMon.innerHTML = listMon.map(mon => {
+            const nganhObj = dsNganhCache.find(n => n.maNganh === mon.maNganh);
+            const tenNganh = nganhObj ? nganhObj.tenNganh : (mon.maNganh || 'Đại cương');
+            return `
                 <div class="mon-item-row" onclick="this.querySelector('input').click()">
                     <div class="mon-item-left">
-                        <input class="chk-mon" type="checkbox" value="${maMon}" 
-                               data-ten="${tenMon}" data-tc="${tinChi}" data-nganh="${tenNganh}" data-tuchon="${laTuChon}"
+                        <input class="chk-mon" type="checkbox" value="${escapeHtml(mon.maMonHoc)}" onchange="capNhatChonTatCaF2()"
+                               data-ten="${escapeHtml(mon.tenMonHoc)}" data-tc="${mon.soTinChi}" data-nganh="${escapeHtml(tenNganh)}" data-tuchon="${!!mon.laMonTuChon}"
                                style="width:18px; height:18px;" onclick="event.stopPropagation()">
                         <div>
-                            <span class="fw-bold text-primary me-2">${maMon}</span> - 
-                            <span class="text-dark fw-medium">${tenMon}</span>
+                            <span class="fw-bold text-primary me-2">${escapeHtml(mon.maMonHoc)}</span> -
+                            <span class="text-dark fw-medium">${escapeHtml(mon.tenMonHoc)}</span>
                         </div>
                     </div>
                     <div class="mon-item-right">
-                        <span class="badge bg-light text-dark border me-1">${tinChi} TC</span>
-                        <span class="${laTuChon ? 'badge-tu-chon' : 'badge-bat-buoc'}">${laTuChon ? 'Tự chọn' : 'Bắt buộc'}</span>
+                        <span class="badge bg-light text-dark border me-1">${mon.soTinChi} TC</span>
+                        <span class="${mon.laMonTuChon ? 'badge-tu-chon' : 'badge-bat-buoc'}">${mon.laMonTuChon ? 'Tự chọn' : 'Bắt buộc'}</span>
                     </div>
-                </div>
-            `;
-        });
+                </div>`;
+        }).join('');
     }
 
-    // 9. Đọc file Excel
-    function docExcelKeHoach(event) {
-        const file = event.target.files[0];
-        const tbody = document.getElementById('tbodyExcelPreview');
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = function (e) {
-            try {
-                const data = new Uint8Array(e.target.result);
-                const workbook = XLSX.read(data, { type: 'array' });
-                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                const jsonData = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
-
-                if (jsonData.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="8" class="text-warning p-3">File Excel rỗng!</td></tr>';
-                    return;
-                }
-
-                dsExcelImportedCache = [];
-                let htmlRes = '';
-
-                jsonData.forEach((row, idx) => {
-                    let maMon = (row["Mã môn"] || row["Mã môn học"] || row["MaMon"] || row["MaMonHoc"] || "").toString().trim();
-                    let tenMon = (row["Tên môn học"] || row["Tên môn"] || row["TenMonHoc"] || "").toString().trim();
-                    let maNganh = (row["Ngành"] || row["Mã ngành"] || row["MaNganh"] || "").toString().trim();
-                    let soTc = parseInt(row["Số TC"] || row["Số tín chỉ"] || row["SoTinChi"]) || 0;
-                    let tietLt = parseInt(row["Tiết LT"] || row["Số tiết LT"] || row["SoTietLyThuyet"]) || 0;
-                    let tietTh = parseInt(row["Tiết TH"] || row["Số tiết TH"] || row["SoTietThucHanh"]) || 0;
-                    let phanLoaiStr = (row["Phân loại"] || row["PhanLoai"] || "").toString().toLowerCase();
-                    let laTuChon = phanLoaiStr.includes("tự chọn") || phanLoaiStr.includes("tu chon");
-
-                    if (maMon && tenMon) {
-                        let itemObj = {
-                            maMonHoc: maMon,
-                            tenMonHoc: tenMon,
-                            maNganh: maNganh,
-                            soTinChi: soTc,
-                            soTietLyThuyet: tietLt,
-                            soTietThucHanh: tietTh,
-                            laMonTuChon: laTuChon
-                        };
-                        dsExcelImportedCache.push(itemObj);
-
-                        htmlRes += `
-                            <tr>
-                                <td><input type="checkbox" class="chk-excel-mon" value="${idx}" checked style="width:16px; height:16px;"></td>
-                                <td class="fw-bold text-primary">${maMon}</td>
-                                <td class="text-start fw-medium">${tenMon}</td>
-                                <td>${maNganh || '-'}</td>
-                                <td class="fw-bold">${soTc}</td>
-                                <td>${tietLt}</td>
-                                <td>${tietTh}</td>
-                                <td>
-                                    <span class="${laTuChon ? 'badge-tu-chon' : 'badge-bat-buoc'}">
-                                        ${laTuChon ? 'Tự chọn' : 'Bắt buộc'}
-                                    </span>
-                                </td>
-                            </tr>
-                        `;
-                    }
-                });
-
-                tbody.innerHTML = htmlRes || '<tr><td colspan="8" class="text-danger p-3">Không đọc được cột dữ liệu hợp lệ!</td></tr>';
-
-            } catch (err) {
-                tbody.innerHTML = `<tr><td colspan="8" class="text-danger p-3">Lỗi đọc file: ${err.message}</td></tr>`;
-            }
-        };
-        reader.readAsArrayBuffer(file);
+    // Nút "Nhập lại Excel" luôn có khi đã chọn khóa; ô "Chọn tất cả" chỉ có khi đang hiện môn để chọn.
+    function hienCongCuDanhSachMon(maKhoa, coMonDeChon) {
+        document.getElementById('btnNhapLaiExcelF2').style.display = maKhoa ? 'inline-flex' : 'none';
+        document.getElementById('lblChonTatCaMon').style.display = coMonDeChon ? 'inline-flex' : 'none';
+        document.getElementById('chkChonTatCaMon').checked = false;
     }
 
-    function toggleSelectAllExcel(masterChk) {
-        document.querySelectorAll('.chk-excel-mon').forEach(chk => chk.checked = masterChk.checked);
+    function chonTatCaMonF2(checked) {
+        document.querySelectorAll('#vungChonMonF2 .chk-mon').forEach(chk => chk.checked = checked);
     }
 
-    // 10. CHỐT DANH SÁCH MÔN HỌC (VỚI KIỂM TRA TỪ CHỐI TRÙNG MÔN Ở EXCEL)
+    function capNhatChonTatCaF2() {
+        const all = document.querySelectorAll('#vungChonMonF2 .chk-mon');
+        document.getElementById('chkChonTatCaMon').checked = all.length > 0 && [...all].every(chk => chk.checked);
+    }
+
+    // 10. CHỐT DANH SÁCH MÔN HỌC VÀO HỌC KỲ ĐANG CHỌN
     async function luuChuongTrinhHocKy() {
         const maKhoa = document.getElementById('cboKhoaF2').value;
         const selHk = document.getElementById('cboHocKyF2');
@@ -717,129 +773,36 @@
         if (!maKhoa) return alert("Vui lòng chọn Khóa học áp dụng!");
         if (!hkHienTai) return alert("Vui lòng chọn Học kỳ cần lập kế hoạch!");
 
-        const isExcelMode = document.getElementById('radTuExcel').checked;
-        let monDuocChon = [];
-
-        // Lấy danh sách tất cả các môn đã có trong kế hoạch của Khóa hiện tại
-        let dsMonDaCoTrongKhoa = getAllMonDaChotCuaKhoa(maKhoa);
-
-        if (isExcelMode) {
-            let selectedIndexes = [];
-            document.querySelectorAll('.chk-excel-mon:checked').forEach(chk => {
-                selectedIndexes.push(parseInt(chk.value));
+        const monDuocChon = [];
+        document.querySelectorAll('.chk-mon:checked').forEach(chk => {
+            monDuocChon.push({
+                maMonHoc: chk.value,
+                tenMonHoc: chk.dataset.ten,
+                soTinChi: parseInt(chk.dataset.tc) || 0,
+                tenNganh: chk.dataset.nganh,
+                laMonTuChon: chk.dataset.tuchon === "true"
             });
-
-            if (selectedIndexes.length === 0) {
-                return alert("Vui lòng chọn ít nhất 1 môn học từ file Excel!");
-            }
-
-            // --- KIỂM TRA TỪ CHỐI CHỐT NẾU TRÙNG MÃ MÔN HOẶC TÊN MÔN CÙNG KHÓA ---
-            let dsTrung = [];
-            for (let idx of selectedIndexes) {
-                let item = dsExcelImportedCache[idx];
-                if (!item) continue;
-
-                let maTrim = (item.maMonHoc || "").trim().toLowerCase();
-                let tenTrim = (item.tenMonHoc || "").trim().toLowerCase();
-
-                let isDuplicateInKhoa = dsMonDaCoTrongKhoa.some(m => {
-                    let mMa = (m.maMonHoc || m.MaMonHoc || "").trim().toLowerCase();
-                    let mTen = (m.tenMonHoc || m.TenMonHoc || "").trim().toLowerCase();
-                    return (maTrim && maTrim === mMa) || (tenTrim && tenTrim === mTen);
-                });
-
-                if (isDuplicateInKhoa) {
-                    dsTrung.push(`${item.maMonHoc} - ${item.tenMonHoc}`);
-                }
-            }
-
-            if (dsTrung.length > 0) {
-                return alert(`TỪ CHỐI CHỐT DANH SÁCH!\n\nCác môn học sau đã tồn tại trong Kế hoạch đào tạo của khóa này (ở cột bên phải):\n- ` + dsTrung.join("\n- ") + `\n\nVui lòng bỏ chọn hoặc kiểm tra lại file Excel!`);
-            }
-
-            // Nếu không trùng -> Lưu môn mới vào CSDL Quản lý môn học (nếu chưa có trong CSDL tổng)
-            let countAddedToDb = 0;
-            let countSkippedDb = 0;
-            const rootApi = typeof API_BASE !== 'undefined' ? API_BASE : API_BASE_URL;
-
-            for (let idx of selectedIndexes) {
-                let item = dsExcelImportedCache[idx];
-                if (!item) continue;
-
-                let isExistInDb = dsMonHocCache.some(m => 
-                    (m.maMonHoc || m.MaMonHoc || '').toLowerCase() === item.maMonHoc.toLowerCase() ||
-                    (m.tenMonHoc || m.TenMonHoc || '').toLowerCase() === item.tenMonHoc.toLowerCase()
-                );
-
-                if (!isExistInDb) {
-                    try {
-                        let res = await fetch(`${rootApi}/MonHoc`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                MaMonHoc: item.maMonHoc,
-                                TenMonHoc: item.tenMonHoc,
-                                MaNganh: item.maNganh || "",
-                                SoTinChi: item.soTinChi,
-                                SoTietLyThuyet: item.soTietLyThuyet,
-                                SoTietThucHanh: item.soTietThucHanh,
-                                LaMonTuChon: item.laMonTuChon
-                            })
-                        });
-
-                        if (res.ok) countAddedToDb++;
-                        else countSkippedDb++;
-                    } catch (e) {
-                        countSkippedDb++;
-                    }
-                } else {
-                    countSkippedDb++;
-                }
-
-                monDuocChon.push({
-                    maMonHoc: item.maMonHoc,
-                    tenMonHoc: item.tenMonHoc,
-                    soTinChi: item.soTinChi,
-                    tenNganh: item.maNganh || 'Đại cương',
-                    laMonTuChon: item.laMonTuChon
-                });
-            }
-
-            await loadTatCaMonHoc();
-            alert(`Đã chốt kế hoạch Excel thành công!\n- Thêm mới vào CSDL Quản lý môn học: ${countAddedToDb} môn.\n- Đã có sẵn trong CSDL môn học: ${countSkippedDb} môn.`);
-
-        } else {
-            document.querySelectorAll('.chk-mon:checked').forEach(chk => {
-                monDuocChon.push({
-                    maMonHoc: chk.value,
-                    tenMonHoc: chk.dataset.ten,
-                    soTinChi: parseInt(chk.dataset.tc) || 3,
-                    tenNganh: chk.dataset.nganh,
-                    laMonTuChon: chk.dataset.tuchon === "true"
-                });
-            });
-
-            if (monDuocChon.length === 0) return alert("Bạn chưa chọn môn học nào cho học kỳ này!");
-        }
+        });
+        if (monDuocChon.length === 0) return alert("Bạn chưa chọn môn học nào cho học kỳ này!");
 
         if (!dbKeHoachDaoTao[maKhoa]) dbKeHoachDaoTao[maKhoa] = {};
+        // Chốt thêm vào học kỳ đã có môn thì GỘP vào danh sách cũ, không ghi đè làm mất các môn đã chốt trước đó.
+        const monCu = (dbKeHoachDaoTao[maKhoa][hkHienTai] && dbKeHoachDaoTao[maKhoa][hkHienTai].danhSachMon) || [];
+        const daCo = new Set(monCu.map(m => (m.maMonHoc || '').toLowerCase()));
         dbKeHoachDaoTao[maKhoa][hkHienTai] = {
             tenHocKy: tenHocKy,
-            danhSachMon: monDuocChon
+            danhSachMon: monCu.concat(monDuocChon.filter(m => !daCo.has((m.maMonHoc || '').toLowerCase())))
         };
 
         localStorage.setItem("KeHoachDaoTaoStorage", JSON.stringify(dbKeHoachDaoTao));
+        const daGhiCsdl = await dongBoKeHoachLenCsdl(maKhoa);
 
-        alert(`Đã chốt thành công ${monDuocChon.length} môn học vào ${tenHocKy}!`);
+        alert(`Đã chốt thành công ${monDuocChon.length} môn học vào ${tenHocKy}!` + (daGhiCsdl ? '' : '\n(Chưa ghi được vào chương trình đào tạo của hệ thống, sinh viên có thể chưa đăng ký được.)'));
 
-        // Cập nhật Cột Phải & làm mới danh sách môn CSDL ở Cột Trái (để ẩn các môn đã chốt)
+        // Cập nhật Cột Phải & làm mới danh sách môn của khóa ở Cột Trái (để ẩn các môn đã chốt)
         document.getElementById('cboXemKhoaPhai').value = maKhoa;
         hienThiKeHoachDaLuuBenPhai();
-
-        const k = dsKhoaHocCache.find(x => x.maKhoa === maKhoa);
-        if (k) {
-            loadMonHocTheoNganh(k.maNganh, maKhoa);
-        }
+        await loadMonHocCuaKhoa(maKhoa);
     }
 
     // 11. Hiển thị Cột Phải
@@ -869,11 +832,12 @@
                         <table class="table table-bordered table-hover table-custom text-center mb-0 align-middle" style="font-size: 0.88rem;">
                             <thead>
                                 <tr>
-                                    <th width="18%">MÃ MÔN</th>
-                                    <th width="37%" class="text-start">TÊN MÔN HỌC</th>
-                                    <th width="20%" class="text-start">NGÀNH</th>
-                                    <th width="10%">STC</th>
-                                    <th width="15%">PHÂN LOẠI</th>
+                                    <th width="16%">MÃ MÔN</th>
+                                    <th width="32%" class="text-start">TÊN MÔN HỌC</th>
+                                    <th width="18%" class="text-start">NGÀNH</th>
+                                    <th width="8%">STC</th>
+                                    <th width="14%">PHÂN LOẠI</th>
+                                    <th width="12%"></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -891,6 +855,12 @@
                                 ${m.laMonTuChon ? 'Tự chọn' : 'Bắt buộc'}
                             </span>
                         </td>
+                        <td>
+                            <button type="button" class="btn btn-sm btn-outline-danger" title="Gỡ môn khỏi học kỳ"
+                                    data-khoa="${maKhoa}" data-hk="${hkKey}" data-mon="${m.maMonHoc}" onclick="goMonKhoiHocKy(this)">
+                                <i class="bi bi-trash"></i> Gỡ
+                            </button>
+                        </td>
                     </tr>
                 `;
             });
@@ -904,6 +874,39 @@
         });
 
         vungContainer.innerHTML = htmlRes;
+    }
+
+    // Gỡ môn khỏi học kỳ: bỏ khỏi chương trình đào tạo trong CSDL, rồi môn hiện lại ở danh sách môn bên trái.
+    async function goMonKhoiHocKy(btn) {
+        const maKhoa = btn.dataset.khoa, hkKey = btn.dataset.hk, maMon = btn.dataset.mon;
+        const hkData = dbKeHoachDaoTao[maKhoa] && dbKeHoachDaoTao[maKhoa][hkKey];
+        if (!hkData) return;
+        if (!confirm(`Gỡ môn ${maMon} khỏi ${hkData.tenHocKy}?`)) return;
+
+        btn.disabled = true;
+        try {
+            const rootApi = typeof API_BASE !== 'undefined' ? API_BASE : API_BASE_URL;
+            const res = await fetch(`${rootApi}/KhoaHoc/${encodeURIComponent(maKhoa)}/ke-hoach-dao-tao/${encodeURIComponent(maMon)}?thuTuHocKy=${thuTuHocKyTuKhoa(hkKey)}`, { method: 'DELETE' });
+            // Khóa chưa có trong CSDL (404) thì kế hoạch chỉ nằm ở trang này, vẫn gỡ được.
+            if (!res.ok && res.status !== 404) {
+                const err = await res.json().catch(() => ({}));
+                btn.disabled = false;
+                return alert(err.message || `Không gỡ được môn (lỗi ${res.status}).`);
+            }
+        } catch (e) {
+            btn.disabled = false;
+            return alert("Không kết nối được máy chủ, chưa gỡ môn.");
+        }
+
+        hkData.danhSachMon = (hkData.danhSachMon || []).filter(m => (m.maMonHoc || m.MaMonHoc) !== maMon);
+        if (hkData.danhSachMon.length === 0) delete dbKeHoachDaoTao[maKhoa][hkKey];
+        localStorage.setItem("KeHoachDaoTaoStorage", JSON.stringify(dbKeHoachDaoTao));
+
+        hienThiKeHoachDaLuuBenPhai();
+        // Môn vừa gỡ xuất hiện lại trong danh sách chọn môn nếu đang lập kế hoạch cho đúng khóa này.
+        if (document.getElementById('cboKhoaF2').value === maKhoa) {
+            if (document.getElementById('cboHocKyF2').value) loadMonHocCuaKhoa(maKhoa);
+        }
     }
 
     function toggleHkAccordion(id) {

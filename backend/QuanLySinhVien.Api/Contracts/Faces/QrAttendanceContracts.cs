@@ -29,7 +29,7 @@ public sealed class IdentityPhotoRequest
     [Required, MaxLength(1_400_000)] public string Frame { get; init; } = string.Empty;
 }
 public sealed record AttendanceQrResponse(Guid SessionId, string MaBuoiHoc, string MaLopHocPhan,
-    string TenMonHoc, DateTime SessionExpiresAtUtc, string QrToken, DateTime QrExpiresAtUtc);
+    string TenMonHoc, DateTime SessionExpiresAtUtc, string QrToken, DateTime QrExpiresAtUtc, DateTime ServerNowUtc);
 public sealed record FaceChallengeResponse(Guid ChallengeId, DateTime ExpiresAtUtc, string Direction,
     string MaSinhVien, string HoTen, string? MaBuoiHoc, string? MaLopHocPhan, string? TenMonHoc);
 public sealed record AttendanceSessionSummary(string MaBuoiHoc, string MaLopHocPhan, string TenMonHoc,

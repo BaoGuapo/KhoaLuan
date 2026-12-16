@@ -10,7 +10,7 @@ public sealed class FaceRecognitionOptions
 {
     public const string SectionName = "FaceRecognition";
     public int DescriptorLength { get; set; } = 512;
-    public double MatchThreshold { get; set; } = 0.35;
+    public double MatchThreshold { get; set; } = 0.55;
     public double AmbiguityMargin { get; set; } = 0.04;
     public double SampleConsistencyThreshold { get; set; } = 0.70;
 }

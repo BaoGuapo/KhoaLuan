@@ -8,7 +8,12 @@ using QuanLySinhVien.Api.Contracts.Training;
 using QuanLySinhVien.Api.Services;
 
 if (args.Contains("--class-periods")) { ClassPeriodChecks.Run(); return; }
+if (args.Contains("--schedule-clash")) { ScheduleClashChecks.Run(); return; }
 if (args.Contains("--transcript")) { AcademicTranscriptChecks.Run(); return; }
+if (args.Contains("--course-excel")) { CourseExcelImportChecks.Run(); return; }
+if (args.Contains("--grade-adjust")) { GradeAdjustmentChecks.Run(); return; }
+if (args.Contains("--recalc-warnings")) { await RecalculateWarnings.RunAsync(args.Contains("--apply")); return; }
+if (args.Contains("--seed-k2026")) { await SeedK2026Students.RunAsync(); return; }
 if (args.Contains("--reset-demo-data"))
 {
     // Xoá sạch dữ liệu rồi nạp bộ demo; phải gõ lại đúng tên database: --confirm <TenDatabase>.

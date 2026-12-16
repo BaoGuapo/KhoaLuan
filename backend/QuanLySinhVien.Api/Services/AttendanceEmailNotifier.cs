@@ -40,18 +40,20 @@ public sealed class AttendanceEmailNotifier(AppDbContext db, IEmailSender email)
     }
 
     /// <summary>
-    /// Thư cảnh báo chuyên cần, chỉ gửi cho sinh viên vừa bị nâng mức cảnh báo
-    /// sau khi giảng viên chốt điểm danh, để không gửi lặp mỗi buổi.
+    /// Thư chuyên cần. Gửi cho sinh viên vừa bị nâng mức cảnh báo sau khi chốt điểm danh
+    /// (không gửi lặp mỗi buổi), và cho sinh viên vừa được hạ mức sau khi điều chỉnh điểm danh
+    /// (ví dụ được gỡ cấm thi), kèm lý do điều chỉnh nếu có.
     /// </summary>
     public async Task NotifyAttendanceWarningsAsync(
         string maLopHocPhan,
         IReadOnlyCollection<(string MaSinhVien, string MucCu, string MucMoi, int SoBuoiVang)> changes,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? lyDoDieuChinh = null)
     {
-        var worsened = changes.Where(x => Rank(x.MucMoi) > Rank(x.MucCu)).ToList();
-        if (worsened.Count == 0) return;
+        var changed = changes.Where(x => Rank(x.MucMoi) != Rank(x.MucCu)).ToList();
+        if (changed.Count == 0) return;
 
-        var codes = worsened.Select(x => x.MaSinhVien).ToList();
+        var codes = changed.Select(x => x.MaSinhVien).ToList();
         var students = await db.SinhViens.AsNoTracking()
             .Where(x => codes.Contains(x.MaSinhVien) && x.Email != null)
             .Select(x => new { x.MaSinhVien, x.HoTen, Email = x.Email! })
@@ -63,27 +65,59 @@ public sealed class AttendanceEmailNotifier(AppDbContext db, IEmailSender email)
 
         foreach (var student in students)
         {
-            var change = worsened.Single(x => x.MaSinhVien == student.MaSinhVien);
+            var change = changed.Single(x => x.MaSinhVien == student.MaSinhVien);
             // Gửi riêng từng sinh viên vì nội dung chứa số buổi vắng của chính họ.
-            email.Queue(new EmailMessage([student.Email],
-                change.MucMoi == "CamThi"
-                    ? $"[Cấm thi] {courseName} — {maLopHocPhan}"
-                    : $"[Cảnh báo chuyên cần] {courseName} — {maLopHocPhan}",
-                $"""
-                 Chào {student.HoTen} ({student.MaSinhVien}),
-
-                 Lớp học phần {maLopHocPhan} — {courseName}
-                 Số buổi vắng: {change.SoBuoiVang}
-                 Tình trạng: {Describe(change.MucMoi)}
-
-                 {(change.MucMoi == "CamThi"
-                     ? "Bạn đã vượt số buổi vắng cho phép và không đủ điều kiện dự thi học phần này. Liên hệ giảng viên hoặc phòng đào tạo nếu có lý do chính đáng."
-                     : "Bạn cần hạn chế vắng mặt ở các buổi còn lại để đủ điều kiện dự thi.")}
-
-                 --
-                 Thư tự động từ hệ thống quản lý sinh viên. Vui lòng không trả lời thư này.
-                 """));
+            var (subject, body) = ComposeWarningEmail(student.HoTen, student.MaSinhVien, maLopHocPhan, courseName,
+                change.MucCu, change.MucMoi, change.SoBuoiVang, lyDoDieuChinh);
+            email.Queue(new EmailMessage([student.Email], subject, body));
         }
+    }
+
+    /// <summary>Soạn tiêu đề và nội dung thư khi mức chuyên cần của một sinh viên thay đổi.</summary>
+    public static (string Subject, string Body) ComposeWarningEmail(
+        string hoTen, string maSinhVien, string maLopHocPhan, string courseName,
+        string mucCu, string mucMoi, int soBuoiVang, string? lyDoDieuChinh)
+    {
+        var giam = Rank(mucMoi) < Rank(mucCu);
+        string subject, loiNhan;
+        if (!giam)
+        {
+            subject = mucMoi == "CamThi"
+                ? $"[Cấm thi] {courseName} — {maLopHocPhan}"
+                : $"[Cảnh báo chuyên cần] {courseName} — {maLopHocPhan}";
+            loiNhan = mucMoi == "CamThi"
+                ? "Bạn đã vượt số buổi vắng cho phép và không đủ điều kiện dự thi học phần này. Liên hệ giảng viên hoặc phòng đào tạo nếu có lý do chính đáng."
+                : "Bạn cần hạn chế vắng mặt ở các buổi còn lại để đủ điều kiện dự thi.";
+        }
+        else
+        {
+            subject = mucCu == "CamThi"
+                ? $"[Đã gỡ cấm thi] {courseName} — {maLopHocPhan}"
+                : $"[Cập nhật chuyên cần] {courseName} — {maLopHocPhan}";
+            loiNhan = mucCu == "CamThi"
+                ? "Điểm danh của bạn đã được điều chỉnh. Bạn không còn bị cấm thi và đủ điều kiện dự thi học phần này."
+                : "Điểm danh của bạn đã được điều chỉnh. Bạn không còn bị cảnh báo chuyên cần ở học phần này.";
+            if (mucMoi == "CanhBao")
+                loiNhan += " Lưu ý: bạn vẫn đang ở mức cảnh báo chuyên cần, cần hạn chế vắng mặt ở các buổi còn lại.";
+        }
+
+        var lyDo = giam && !string.IsNullOrWhiteSpace(lyDoDieuChinh)
+            ? $"\nLý do điều chỉnh: {lyDoDieuChinh.Trim()}"
+            : "";
+        var tinhTrang = giam ? $"{Describe(mucCu)} → {Describe(mucMoi)}" : Describe(mucMoi);
+        var body = $"""
+             Chào {hoTen} ({maSinhVien}),
+
+             Lớp học phần {maLopHocPhan} — {courseName}
+             Số buổi vắng: {soBuoiVang}
+             Tình trạng: {tinhTrang}{lyDo}
+
+             {loiNhan}
+
+             --
+             Thư tự động từ hệ thống quản lý sinh viên. Vui lòng không trả lời thư này.
+             """;
+        return (subject, body);
     }
 
     private static int Rank(string? level) => level switch

@@ -32,6 +32,20 @@ namespace QuanLySinhVien.Web.Controllers
             return RedirectToAction(nameof(DangKyHocPhan), new { hocKy, mon, q, conCho, loaiDangKy });
         }
 
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> HuyDangKy(string maLop, string? hocKy, string? mon, string? q, bool conCho, CancellationToken ct, string loaiDangKy = "moi")
+        {
+            if (HttpContext.Session.GetString("AccessToken") is not { } token) return RedirectToAction("Login", "Account");
+            if (loaiDangKy is not ("moi" or "lai" or "caithien" or "vuot")) loaiDangKy = "moi";
+            if (string.IsNullOrWhiteSpace(maLop) || maLop.Length > 50) TempData["Error"] = "Vui lòng chọn lớp học phần hợp lệ.";
+            else
+            {
+                var result = await api.CancelAsync(token, maLop, ct);
+                TempData[result.Succeeded ? "Success" : "Error"] = result.Succeeded ? $"Đã hủy lớp {maLop}." : result.Error;
+            }
+            return RedirectToAction(nameof(DangKyHocPhan), new { hocKy, mon, q, conCho, loaiDangKy });
+        }
+
         public async Task<IActionResult> XemLichHoc(string? hocKy, DateTime? tuan, CancellationToken ct)
         {
             if (HttpContext.Session.GetString("AccessToken") is not { } token) return RedirectToAction("Login", "Account");

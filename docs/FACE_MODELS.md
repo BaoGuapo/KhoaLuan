@@ -1,6 +1,6 @@
 # Mô hình nhận diện khuôn mặt Tuần 8
 
-Luồng điểm danh hiện tại đã chuyển sang QR và xác minh ảnh tại backend với SCRFD + MobileNetV2 + MiniFASNetV2. Xem [QR_FACE_ATTENDANCE.md](QR_FACE_ATTENDANCE.md). Phần dưới mô tả pipeline vector cũ còn dùng ở bước xác thực đăng nhập; không dùng kết luận từ pipeline client này để ghi nhận điểm danh.
+Luồng điểm danh hiện tại đã chuyển sang QR và xác minh ảnh tại backend với SCRFD + MobileNetV2 + MiniFASNetV2. Xem [QR_FACE_ATTENDANCE.md](QR_FACE_ATTENDANCE.md). Bước xác thực khuôn mặt khi đăng nhập web cũng đã chuyển sang pipeline backend này (thử thách quay đầu, MiniFASNetV2, đối chiếu 1:1) qua `POST /api/v1/qr-diem-danh/dang-nhap/thu-thach` và `dang-nhap/xac-minh`; API cũ `POST /api/auth/verify-face` nhận vector từ trình duyệt trả HTTP 410. Phần dưới chỉ còn là tài liệu lịch sử của pipeline vector phía trình duyệt.
 
 Website dùng hai bước: phát hiện/căn chỉnh mặt bằng `face-api.js` và trích xuất
 embedding bằng checkpoint **MobileNetV2** đã huấn luyện nhận diện khuôn mặt.
@@ -17,7 +17,7 @@ Checkpoint ONNX nhận tensor RGB `float32` có dạng `[1,3,112,112]`, giá tr�
 chuẩn hóa `(pixel - 127.5) / 127.5`, xuất embedding `[1,512]`. Website căn chỉnh
 theo năm mốc ArcFace rồi L2-normalize trước khi gửi. Backend chỉ so khớp vector
 cùng phiên bản mô hình (`dp:v2:mobilenetv2_mcp:`); vector từ mô hình khác không
-được coi là tương thích. Ngưỡng cosine `0.35` lấy làm điểm khởi đầu từ dự án mô
+được coi là tương thích. Ngưỡng cosine hiện là `0.55` (ban đầu `0.35`, quá lỏng vì hai người khác nhau đạt 0.43); `0.35` lấy làm điểm khởi đầu từ dự án mô
 hình và phải kiểm chứng với dữ liệu thật.
 
 Ảnh thô chỉ tồn tại trong camera trên trang; backend nhận vector. Trình duyệt gửi

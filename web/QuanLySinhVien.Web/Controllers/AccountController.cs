@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Text.Json;
 using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -11,7 +13,7 @@ using QuanLySinhVien.Web.Services;
 namespace QuanLySinhVien.Web.Controllers;
 
 [Route("tai-khoan")]
-public sealed class AccountController(IAuthApiClient authApi, IFaceRecognitionApiClient faces) : Controller
+public sealed class AccountController(IAuthApiClient authApi, IFaceRecognitionApiClient faces, IHttpClientFactory clients, IConfiguration configuration) : Controller
 {
     public const string MustChangePasswordClaim = "must_change_password";
     private const string PendingFaceAccessToken = "PendingFaceAccessToken";
@@ -56,7 +58,9 @@ public sealed class AccountController(IAuthApiClient authApi, IFaceRecognitionAp
             return View(model);
         }
 
-        if (!auth.MustChangePassword && auth.Roles.Contains(RoleNames.SinhVien))
+        // FaceLogin:Enabled = false (mặc định) thì sinh viên đăng nhập bằng mật khẩu như mọi vai trò khác;
+        // khuôn mặt vẫn được kiểm tra khi đăng ký hồ sơ và mỗi lần quét QR điểm danh.
+        if (configuration.GetValue("FaceLogin:Enabled", false) && !auth.MustChangePassword && auth.Roles.Contains(RoleNames.SinhVien))
         {
             ApiResult<FaceProfileMetadataModel> profile;
             try { profile = await faces.GetMyProfileAsync(auth.AccessToken, ct); }
@@ -114,43 +118,41 @@ public sealed class AccountController(IAuthApiClient authApi, IFaceRecognitionAp
         });
     }
 
-    [AllowAnonymous, HttpPost("xac-thuc-khuon-mat"), ValidateAntiForgeryToken]
-    [RequestSizeLimit(64 * 1024)]
-    public async Task<IActionResult> VerifyFace(FaceVerificationViewModel model, CancellationToken ct)
+    /// <summary>
+    /// Bước khuôn mặt của đăng nhập: trình duyệt chỉ gửi ảnh camera, backend tự kiểm tra người thật
+    /// (MiniFASNetV2), động tác quay đầu và đối chiếu 1:1. Token đăng nhập tạm vẫn giữ ở session server.
+    /// </summary>
+    [AllowAnonymous, HttpPost("xac-thuc-khuon-mat/api/{operation}"), ValidateAntiForgeryToken, RequestSizeLimit(4_500_000)]
+    public async Task<IActionResult> VerifyFaceApi(string operation, [FromBody] JsonElement body, CancellationToken ct)
     {
+        var path = operation switch { "challenge" => "dang-nhap/thu-thach", "guidance" => "huong-dan", "verify" => "dang-nhap/xac-minh", _ => null };
+        if (path is null) return BadRequest();
         if (!HasValidPendingFace())
         {
             ClearPendingFace();
-            TempData["Error"] = "Phiên xác thực khuôn mặt đã hết hạn. Vui lòng đăng nhập lại.";
-            return RedirectToAction(nameof(Login));
+            return Unauthorized(new { message = "Phiên xác thực khuôn mặt đã hết hạn. Vui lòng đăng nhập lại.", redirect = Url.Action(nameof(Login)) });
         }
-        model.MaDangNhap = HttpContext.Session.GetString(PendingFaceUserName) ?? string.Empty;
-        if (!TryReadDescriptors(model.DescriptorsJson, out var descriptors))
-        {
-            return FaceVerificationError(model, "Dữ liệu khuôn mặt không hợp lệ. Hãy chụp lại.");
-        }
-
         var token = HttpContext.Session.GetString(PendingFaceAccessToken)!;
-        ApiResult result;
-        try { result = await faces.VerifyLoginFaceAsync(token, descriptors, ct); }
-        catch (HttpRequestException)
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/qr-diem-danh/" + path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Content = new StringContent(body.ValueKind == JsonValueKind.Undefined ? "{}" : body.GetRawText(), Encoding.UTF8, "application/json");
+        HttpResponseMessage response;
+        try { response = await clients.CreateClient("Attendance").SendAsync(request, ct); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        { return StatusCode(503, new { message = "Không thể kết nối dịch vụ xác thực khuôn mặt. Vui lòng thử lại." }); }
+        using (response)
         {
-            return FaceVerificationError(model, "Không thể kết nối đến backend API.");
-        }
-        catch (TaskCanceledException)
-        {
-            return FaceVerificationError(model, "Backend phản hồi quá chậm. Hãy thử lại.");
-        }
-        if (!result.Succeeded)
-        {
-            return FaceVerificationError(model, result.Error ?? "Khuôn mặt không khớp. Hãy thử lại.");
+            Response.Headers.CacheControl = "no-store";
+            if (operation != "verify" || !response.IsSuccessStatusCode)
+                return new ContentResult { StatusCode = (int)response.StatusCode, ContentType = "application/json; charset=utf-8",
+                    Content = await response.Content.ReadAsStringAsync(ct) };
         }
 
         var auth = new AuthApiResponse(
             token,
             HttpContext.Session.GetString(PendingFaceRefreshToken)!,
             DateTimeOffset.Parse(HttpContext.Session.GetString(PendingFaceExpiresAt)!, CultureInfo.InvariantCulture).UtcDateTime,
-            model.MaDangNhap,
+            HttpContext.Session.GetString(PendingFaceUserName) ?? string.Empty,
             HttpContext.Session.GetString(PendingFaceFullName) ?? string.Empty,
             [RoleNames.SinhVien],
             false);
@@ -159,16 +161,7 @@ public sealed class AccountController(IAuthApiClient authApi, IFaceRecognitionAp
         ClearPendingFace();
         await SignInLocalAsync(auth, rememberMe);
         TempData["Success"] = "Xác thực khuôn mặt thành công. Bạn đã đăng nhập.";
-        return LocalRedirect(Url.IsLocalUrl(returnUrl) ? returnUrl! : "/");
-    }
-
-    private IActionResult FaceVerificationError(FaceVerificationViewModel model, string message)
-    {
-        model.DescriptorsJson = string.Empty;
-        ModelState.Remove(nameof(FaceVerificationViewModel.DescriptorsJson));
-        ModelState.AddModelError(string.Empty, message);
-        ViewData["AutoStartFace"] = false;
-        return View(nameof(VerifyFace), model);
+        return Ok(new { redirect = Url.IsLocalUrl(returnUrl) ? returnUrl : "/" });
     }
 
     private async Task SignInLocalAsync(AuthApiResponse auth, bool rememberMe)
@@ -205,21 +198,6 @@ public sealed class AccountController(IAuthApiClient authApi, IFaceRecognitionAp
         foreach (var key in new[] { PendingFaceAccessToken, PendingFaceRefreshToken, PendingFaceUserName, PendingFaceFullName,
                      PendingFaceExpiresAt, PendingFaceStartedAt, PendingFaceRememberMe, PendingFaceReturnUrl })
             session.Remove(key);
-    }
-
-    private static bool TryReadDescriptors(string? json, out IReadOnlyCollection<double[]> descriptors)
-    {
-        descriptors = [];
-        try
-        {
-            var value = JsonSerializer.Deserialize<double[][]>(json ?? string.Empty);
-            if (value is null || value.Length is < 3 or > 5
-                || value.Any(x => x is null || x.Length != 512 || x.Any(y => !double.IsFinite(y))))
-                return false;
-            descriptors = value;
-            return true;
-        }
-        catch (JsonException) { return false; }
     }
 
     [Authorize, HttpGet("doi-mat-khau")]

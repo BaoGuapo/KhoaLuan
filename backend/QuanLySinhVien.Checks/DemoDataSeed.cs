@@ -336,7 +336,7 @@ internal static class DemoDataSeed
                     foreach (var s in groups[g])
                     {
                         var vang = absences[s.Code];
-                        var level = vang >= 4 ? "CamThi" : vang >= 2 ? "CanhBao" : "BinhThuong";
+                        var level = AttendanceWarningRules.MucCanhBao(vang, dates.Count);
                         db.DanhSachSinhVienLops.Add(new DanhSachSinhVienLop
                         {
                             MaSinhVien = s.Code, MaLopHocPhan = code, LoaiDangKy = "moi",

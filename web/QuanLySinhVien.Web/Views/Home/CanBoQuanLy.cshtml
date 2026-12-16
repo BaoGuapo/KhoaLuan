@@ -18,16 +18,16 @@
     </dl>
 </section>
 <div class="pt-home-actions">
-    <section class="pt-section"><h2>Quản lý người dùng</h2><p>Tạo và sửa tài khoản, phân quyền, quản lý hồ sơ sinh viên và giảng viên.</p><a class="button primary-link" asp-controller="UserManagement" asp-action="Index">Mở quản lý người dùng</a></section>
+    <section class="pt-section"><h2>Tài khoản người dùng</h2><p>Xem tài khoản, hồ sơ sinh viên, giảng viên và cấp lại mật khẩu tạm. Tạo, sửa, khóa tài khoản do Admin thực hiện.</p><a class="button primary-link" asp-controller="UserManagement" asp-action="Index">Xem tài khoản</a></section>
     <section class="pt-section"><h2>Quản lý môn học</h2><p>Danh mục môn học theo ngành, thiết lập số tín chỉ, tiết lý thuyết và thực hành.</p><a class="button" asp-controller="CanBoQuanLy" asp-action="QuanLyMonHoc">Mở danh mục môn học</a></section>
     <section class="pt-section"><h2>Kế hoạch đào tạo</h2><p>Xây dựng kế hoạch giảng dạy, cấu trúc chương trình đào tạo theo ngành và khóa.</p><a class="button" asp-controller="CanBoQuanLy" asp-action="KeHoachDaoTao">Mở kế hoạch đào tạo</a></section>
     <section class="pt-section"><h2>Phân công lịch dạy</h2><p>Sắp xếp giảng viên, phòng học và lên lịch thời khóa biểu cho các lớp học phần.</p><a class="button" asp-controller="CanBoQuanLy" asp-action="PhanCongLichDay">Mở phân công lịch dạy</a></section>
     <section class="pt-section"><h2>Mở cổng đăng ký</h2><p>Mở cổng đăng ký cho sinh viên và phân lịch qua bên giảng viên</p><a class="button" asp-controller="CanBoQuanLy" asp-action="MoCongDangKy">Mở cổng đăng ký</a></section>
+    <section class="pt-section"><h2>Sửa điểm đã công bố</h2><p>Sửa điểm tổng kết của từng sinh viên sau khi lớp đã công bố (gỡ cấm thi, phúc khảo), bắt buộc ghi lý do và lưu lịch sử.</p><a class="button" asp-controller="CanBoQuanLy" asp-action="SuaDiem">Mở sửa điểm</a></section>
     <section class="pt-section"><h2>Thống kê điểm danh</h2><p>Tỷ lệ chuyên cần theo học kỳ, môn học và lớp học phần, kèm biểu đồ và xuất Excel.</p><a class="button" asp-controller="BaoCao" asp-action="Index">Xem báo cáo</a></section>
     <section class="pt-section"><h2>Duyệt hồ sơ khuôn mặt</h2><p>Xác minh danh tính và duyệt hồ sơ chờ xử lý, dùng chung cho tất cả lớp.</p><a class="button" asp-controller="FaceProfileManagement" asp-action="Index">Mở trang duyệt hồ sơ</a></section>
 </div>
 <section class="pt-section pt-home-account"><h2>Hồ sơ và tài khoản</h2>
-    <a asp-controller="QrAttendance" asp-action="Index">Điểm danh QR <span aria-hidden="true">→</span></a>
     <a asp-controller="PersonalProfile" asp-action="Index">Thông tin cá nhân <span aria-hidden="true">→</span></a>
     <a asp-controller="Account" asp-action="ChangePassword">Đổi mật khẩu <span aria-hidden="true">→</span></a>
 </section>

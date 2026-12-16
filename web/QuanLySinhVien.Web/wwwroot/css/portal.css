@@ -249,3 +249,9 @@ body.portal { color: #243746; background: #f3f5f7; font-family: system-ui, -appl
 .pt-result .pt-status { margin-top: 0; }
 .pt-result td small + .pt-status { margin-top: 5px; }
 .pt-result-footnote { margin: 0 0 24px; color: #70808a; font-size: 0.875rem; }
+/* Lịch giảng dạy dạng tuần: buổi dạy bấm được để vào quản lý lớp, cột hôm nay được tô nhẹ. */
+a.pt-lesson-link { display: block; text-decoration: none; transition: background .15s, border-color .15s; }
+a.pt-lesson-link:hover, a.pt-lesson-link:focus-visible { background: #e3eff7; border-color: #9cc3dc; }
+.pt-day.is-today > header { background: #e8f2f9; }
+.pt-day.is-today > header h2, .pt-day.is-today > header span { color: #1d6b98; font-weight: 650; }
+.pt-section-title { font-size: 1.25rem; font-weight: 650; color: #2b5068; margin: 30px 0 14px; }

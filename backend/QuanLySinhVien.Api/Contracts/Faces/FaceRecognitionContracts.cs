@@ -7,7 +7,7 @@ public sealed record FaceProfileMetadataResponse(
     bool DaDangKy,
     DateTime? ThoiGianCapNhat);
 
-/// <summary>Vị trí thiết bị lúc điểm danh. Không bắt buộc; thiếu thì ghi là chưa xác minh.</summary>
+/// <summary>Vị trí thiết bị lúc điểm danh. Điểm danh QR bắt buộc khi đã cấu hình tọa độ cơ sở.</summary>
 public sealed record ViTriRequest
 {
     [Range(-90, 90)] public double ViDo { get; init; }

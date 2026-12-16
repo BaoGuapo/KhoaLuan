@@ -57,6 +57,7 @@ else
                 @foreach (var course in selected)
                 {
                     var registered = enrolled.Any(x => x.MaLopHocPhan == course.MaLopHocPhan);
+                    var started = enrolled.Any(x => x.MaLopHocPhan == course.MaLopHocPhan && x.DaBatDauHoc);
                     var anotherClass = Model.HasSubject(course.MaMonHoc) && !registered;
                     var conflict = Model.Conflicts(course);
                     var unavailable = registered || anotherClass || course.Seats == 0 || conflict || course.LyDoKhongDuDieuKien is not null || !Model.RegistrationOpen;
@@ -64,8 +65,15 @@ else
                         <td data-label="Lịch học / Phòng">@foreach (var slot in course.LichHoc) { <div class="pt-slot"><span>@slot.Day · Tiết @slot.TietBatDau–@slot.TietKetThuc</span><small>@slot.TenPhong</small></div> }@if (conflict && !registered) { <span class="pt-status pt-status-warning">Trùng lịch đã đăng ký</span> }</td>
                         <td data-label="Giảng viên">@course.HoTen</td><td data-label="Chỗ trống"><strong class="@(course.Seats == 0 ? "pt-full" : "pt-seats")">@course.Seats</strong><small>@course.SiSoHienTai/@course.SiSoToiDa sinh viên</small></td>
                         <td class="pt-register-action">
-                        @if (unavailable)
-                        { <span class="pt-unavailable">@(registered ? "Đã đăng ký" : anotherClass ? "Đã chọn lớp khác" : course.Seats == 0 ? "Hết chỗ" : conflict ? "Trùng lịch" : course.LyDoKhongDuDieuKien ?? "Ngoài đợt đăng ký")</span> }
+                        @if (registered && Model.RegistrationOpen && !started)
+                        {
+                            <form asp-action="HuyDangKy" method="post" data-confirm="Hủy đăng ký lớp @course.MaLopHocPhan — @course.TenMonHoc?" data-registration-form data-busy-text="Đang hủy…" data-confirm-accept="Hủy lớp" data-confirm-cancel="Không">
+                                <input type="hidden" name="maLop" value="@course.MaLopHocPhan" /><input type="hidden" name="loaiDangKy" value="@Model.RegistrationType" /><input type="hidden" name="hocKy" value="@Model.Semester" /><input type="hidden" name="mon" value="@Model.Subject" /><input type="hidden" name="q" value="@Model.Query" /><input type="hidden" name="conCho" value="@Model.OnlyAvailable.ToString().ToLowerInvariant()" />
+                                <button class="button danger" type="submit" aria-label="Hủy lớp @course.MaLopHocPhan">Hủy lớp</button>
+                            </form>
+                        }
+                        else if (unavailable)
+                        { <span class="pt-unavailable">@(registered ? (started ? "Đã bắt đầu học" : "Đã đăng ký") : anotherClass ? "Đã chọn lớp khác" : course.Seats == 0 ? "Hết chỗ" : conflict ? "Trùng lịch" : course.LyDoKhongDuDieuKien ?? "Ngoài đợt đăng ký")</span> }
                         else
                         {
                             <form asp-action="DangKy" method="post" data-confirm="Đăng ký lớp @course.MaLopHocPhan — @course.TenMonHoc?" data-registration-form>
@@ -86,9 +94,12 @@ else
     @if (enrolled.Count == 0) { <div class="pt-empty"><h3>Bạn chưa đăng ký học phần trong học kỳ này</h3><p>Chọn một môn ở trên, xem lịch của lớp và bấm Đăng ký.</p></div> }
     else
     {
-        <div class="pt-table-scroll" tabindex="0" role="region" aria-label="Kết quả đăng ký học phần"><table class="pt-table"><thead><tr><th>Môn học / Lớp</th><th>Tín chỉ</th><th>Lịch học / Phòng</th><th>Giảng viên</th><th>Ngày đăng ký</th></tr></thead><tbody>
-        @foreach (var course in enrolled) { <tr><td><strong>@course.TenMonHoc</strong><small>@course.MaLopHocPhan · @StudentAcademicWorkspace.TypeLabel(course.LoaiDangKy)</small></td><td>@course.Credits</td><td>@foreach (var slot in course.LichHoc) { <div class="pt-slot">@slot.Day · Tiết @slot.TietBatDau–@slot.TietKetThuc<small>@slot.TenPhong</small></div> }</td><td>@course.HoTen</td><td>@(course.ThoiGianDangKy?.ToString("dd/MM/yyyy") ?? "—")</td></tr> }
-        </tbody></table></div><p class="pt-table-note">Nếu cần hủy hoặc chuyển lớp, vui lòng liên hệ phòng đào tạo.</p>
+        <div class="pt-table-scroll" tabindex="0" role="region" aria-label="Kết quả đăng ký học phần"><table class="pt-table"><thead><tr><th>Môn học / Lớp</th><th>Tín chỉ</th><th>Lịch học / Phòng</th><th>Giảng viên</th><th>Ngày đăng ký</th>@if (Model.RegistrationOpen) { <th><span class="pt-sr-only">Hủy</span></th> }</tr></thead><tbody>
+        @foreach (var course in enrolled) { <tr><td><strong>@course.TenMonHoc</strong><small>@course.MaLopHocPhan · @StudentAcademicWorkspace.TypeLabel(course.LoaiDangKy)</small></td><td>@course.Credits</td><td>@foreach (var slot in course.LichHoc) { <div class="pt-slot">@slot.Day · Tiết @slot.TietBatDau–@slot.TietKetThuc<small>@slot.TenPhong</small></div> }</td><td>@course.HoTen</td><td>@(course.ThoiGianDangKy?.ToString("dd/MM/yyyy") ?? "—")</td>@if (Model.RegistrationOpen && course.DaBatDauHoc)
+            { <td class="pt-register-action"><span class="pt-unavailable">Đã bắt đầu học</span></td> }
+            else if (Model.RegistrationOpen)
+            { <td class="pt-register-action"><form asp-action="HuyDangKy" method="post" data-confirm="Hủy đăng ký lớp @course.MaLopHocPhan — @course.TenMonHoc?" data-registration-form data-busy-text="Đang hủy…" data-confirm-accept="Hủy lớp" data-confirm-cancel="Không"><input type="hidden" name="maLop" value="@course.MaLopHocPhan" /><input type="hidden" name="loaiDangKy" value="@Model.RegistrationType" /><input type="hidden" name="hocKy" value="@Model.Semester" /><input type="hidden" name="mon" value="@Model.Subject" /><input type="hidden" name="q" value="@Model.Query" /><input type="hidden" name="conCho" value="@Model.OnlyAvailable.ToString().ToLowerInvariant()" /><button class="button danger" type="submit" aria-label="Hủy lớp @course.MaLopHocPhan">Hủy lớp</button></form></td> }</tr> }
+        </tbody></table></div><p class="pt-table-note">@(Model.RegistrationOpen ? "Chỉ hủy được học phần khi đợt đăng ký còn mở và lớp chưa bắt đầu học. Học phần đang học không thể hủy." : "Đợt đăng ký đã đóng. Nếu cần hủy hoặc chuyển lớp, vui lòng liên hệ phòng đào tạo.")</p>
     }
     </section>
     <script defer src="~/js/student-registration.js" asp-append-version="true"></script>

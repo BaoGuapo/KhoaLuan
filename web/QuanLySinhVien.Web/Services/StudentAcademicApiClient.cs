@@ -27,11 +27,19 @@ public sealed class StudentAcademicApiClient(HttpClient client)
         { return new() { Error = "Kết nối đến hệ thống đang chậm. Vui lòng thử lại." }; }
         catch (JsonException) { return new() { Error = "Dữ liệu học phần chưa hợp lệ. Vui lòng liên hệ phòng đào tạo." }; }
     }
-    public async Task<ApiResult> RegisterAsync(string token, string code, CancellationToken ct, string registrationType = "moi")
+    public Task<ApiResult> RegisterAsync(string token, string code, CancellationToken ct, string registrationType = "moi") =>
+        SendEnrollmentAsync(token, HttpMethod.Post, "api/v1/dang-ky-hoc-phan/sinh-vien-tu-dang-ky/" + Uri.EscapeDataString(code) + "?loaiDangKy=" + Uri.EscapeDataString(registrationType),
+            "Không đăng ký được lớp. Vui lòng tải lại danh sách và thử lại.", ct);
+
+    public Task<ApiResult> CancelAsync(string token, string code, CancellationToken ct) =>
+        SendEnrollmentAsync(token, HttpMethod.Delete, "api/v1/dang-ky-hoc-phan/sinh-vien-tu-dang-ky/" + Uri.EscapeDataString(code),
+            "Không hủy được học phần. Vui lòng tải lại danh sách và thử lại.", ct);
+
+    private async Task<ApiResult> SendEnrollmentAsync(string token, HttpMethod method, string path, string fallbackError, CancellationToken ct)
     {
         try
         {
-            using var request = Request(token, HttpMethod.Post, "api/v1/dang-ky-hoc-phan/sinh-vien-tu-dang-ky/" + Uri.EscapeDataString(code) + "?loaiDangKy=" + Uri.EscapeDataString(registrationType));
+            using var request = Request(token, method, path);
             using var response = await client.SendAsync(request, ct);
             if (response.IsSuccessStatusCode) return new(true);
             try
@@ -40,10 +48,10 @@ public sealed class StudentAcademicApiClient(HttpClient client)
                 if (json.RootElement.TryGetProperty("message", out var message)) return new(false, message.GetString());
             }
             catch (JsonException) { }
-            return new(false, "Không đăng ký được lớp. Vui lòng tải lại danh sách và thử lại.");
+            return new(false, fallbackError);
         }
-        catch (HttpRequestException) { return new(false, "Không thể kết nối backend. Chưa xác nhận đăng ký; hãy tải lại kết quả trước khi thử tiếp."); }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return new(false, "Chưa nhận được kết quả đăng ký. Hãy tải lại danh sách đã đăng ký trước khi thử tiếp."); }
+        catch (HttpRequestException) { return new(false, "Không thể kết nối backend. Chưa xác nhận kết quả; hãy tải lại danh sách đã đăng ký trước khi thử tiếp."); }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return new(false, "Chưa nhận được kết quả. Hãy tải lại danh sách đã đăng ký trước khi thử tiếp."); }
     }
     public async Task<AcademicResult> LoadResultsAsync(string token, CancellationToken ct)
     {

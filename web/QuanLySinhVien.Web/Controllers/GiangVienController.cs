@@ -8,17 +8,25 @@ namespace QuanLySinhVien.Web.Controllers;
 [Authorize(Roles = RoleNames.GiangVien)]
 public sealed class GiangVienController(ITeachingManagementApiClient api) : Controller
 {
-    public async Task<IActionResult> LichGiangDay(CancellationToken ct)
+    public async Task<IActionResult> LichGiangDay(DateTime? tuan, CancellationToken ct)
     {
         var token = AccessToken;
         if (token is null) return LoginRedirect();
+        var today = GioVietNam.TuUtc(DateTime.UtcNow).Date;
+        var date = tuan is { Year: >= 2000 and <= 2100 } ? tuan.Value.Date : today;
+        var model = new LecturerScheduleViewModel { Today = today, WeekStart = date.AddDays(-(((int)date.DayOfWeek + 6) % 7)) };
         var result = await SafeAsync(() => api.GetMyAssignmentsAsync(token, ct));
         if (!result.Succeeded)
         {
             TempData["Error"] = result.Error;
-            return View(Array.Empty<TeachingAssignmentModel>());
+            return View(model);
         }
-        return View(result.Value ?? []);
+        model.PhanCong = result.Value ?? [];
+        var thisWeek = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var next = model.PhanCong.SelectMany(x => x.BuoiHoc).Select(x => x.NgayHoc.Date)
+            .Where(x => x >= thisWeek).DefaultIfEmpty().Min();
+        if (next != default) model.NextTeachingWeek = next.AddDays(-(((int)next.DayOfWeek + 6) % 7));
+        return View(model);
     }
 
     public async Task<IActionResult> QuanLyLop(string maLop, string? maBuoiHoc, CancellationToken ct)

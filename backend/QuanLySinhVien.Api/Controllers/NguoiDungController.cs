@@ -30,7 +30,7 @@ public sealed class NguoiDungController(AppDbContext db, IAccountProvisioningSer
     }
 
     [HttpPost("sinh-vien")]
-    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<ActionResult<SinhVien>> CreateSinhVien(CreateSinhVienRequest request, CancellationToken ct)
     {
         var code = request.MaSinhVien.Trim();
@@ -56,7 +56,7 @@ public sealed class NguoiDungController(AppDbContext db, IAccountProvisioningSer
     }
 
     [HttpPut("sinh-vien/{maSinhVien}")]
-    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> UpdateSinhVien(string maSinhVien, UpdateSinhVienRequest request, CancellationToken ct)
     {
         var item = await db.SinhViens.FindAsync([maSinhVien], ct);
@@ -114,7 +114,7 @@ public sealed class NguoiDungController(AppDbContext db, IAccountProvisioningSer
     }
 
     [HttpPost("giang-vien")]
-    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<ActionResult<GiangVien>> CreateGiangVien(CreateGiangVienRequest request, CancellationToken ct)
     {
         var code = request.MaGiangVien.Trim();
@@ -139,7 +139,7 @@ public sealed class NguoiDungController(AppDbContext db, IAccountProvisioningSer
     }
 
     [HttpPut("giang-vien/{maGiangVien}")]
-    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> UpdateGiangVien(string maGiangVien, UpdateGiangVienRequest request, CancellationToken ct)
     {
         var item = await db.GiangViens.FindAsync([maGiangVien], ct);
@@ -167,7 +167,7 @@ public sealed class NguoiDungController(AppDbContext db, IAccountProvisioningSer
     }
 
     [HttpPost("sinh-vien/{maSinhVien}/tai-khoan")]
-    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> ProvisionSinhVienAccount(
         string maSinhVien,
         ProvisionSinhVienAccountRequest request,
@@ -178,7 +178,7 @@ public sealed class NguoiDungController(AppDbContext db, IAccountProvisioningSer
     }
 
     [HttpPost("giang-vien/{maGiangVien}/tai-khoan")]
-    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> ProvisionGiangVienAccount(
         string maGiangVien,
         ProvisionGiangVienAccountRequest request,

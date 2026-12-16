@@ -10,7 +10,8 @@ namespace QuanLySinhVien.Web.Controllers;
 [Authorize, Route("diem-danh")]
 public sealed class QrAttendanceController(IHttpClientFactory clients) : Controller
 {
-    private const string Managers = RoleNames.GiangVien + "," + RoleNames.Admin + "," + RoleNames.CanBoQuanLy;
+    // Chỉ giảng viên mở phiên QR; Admin/CBQL không tạo phiên điểm danh.
+    private const string Managers = RoleNames.GiangVien;
     private bool CanApproveFaces => User.IsInRole(RoleNames.Admin) || User.IsInRole(RoleNames.CanBoQuanLy);
     [HttpGet(""), Authorize(Roles = Managers + "," + RoleNames.SinhVien)]
     public IActionResult Index(string? maBuoiHoc) { ViewData["Lesson"] = maBuoiHoc; return View(); }

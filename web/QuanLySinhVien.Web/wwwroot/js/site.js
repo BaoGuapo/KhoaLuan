@@ -68,6 +68,9 @@ document.querySelectorAll('form[data-confirm]').forEach((form) => {
         }
         pendingConfirmation = { form, submitter: event.submitter };
         confirmationMessage.textContent = form.dataset.confirm;
+        // Nhãn nút có thể đặt riêng cho từng form (ví dụ hộp "Hủy lớp…?" không nên có nút đóng tên "Hủy").
+        if (acceptConfirmation) acceptConfirmation.textContent = form.dataset.confirmAccept || 'Tiếp tục';
+        if (cancelConfirmation) cancelConfirmation.textContent = form.dataset.confirmCancel || 'Hủy';
         confirmationDialog.showModal();
     });
 });

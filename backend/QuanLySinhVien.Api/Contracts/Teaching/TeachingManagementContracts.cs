@@ -26,7 +26,13 @@ public sealed record TeachingAssignmentResponse(
     int TietBatDau,
     int TietKetThuc,
     string MaPhong,
-    string TenPhong);
+    string TenPhong)
+{
+    /// <summary>Các buổi học thật của lịch này, để trang lịch giảng dạy xếp theo tuần như thời khóa biểu.</summary>
+    public IReadOnlyList<TeachingSessionDateResponse> BuoiHoc { get; init; } = [];
+}
+
+public sealed record TeachingSessionDateResponse(string MaBuoiHoc, DateTime NgayHoc, string TrangThai);
 
 public sealed record AcademicOptionResponse(string Code, string Name);
 

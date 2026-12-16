@@ -17,9 +17,11 @@ public sealed class StudentRegistrationRules
     public List<DanhSachSinhVienLop> Enrollments { get; init; } = [];
     public List<HocKyThucTe> Semesters { get; init; } = [];
     public DateTime NowUtc { get; init; } = DateTime.UtcNow;
+    public int? IntakeYear { get; init; }
     public DateTime Today => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(NowUtc, "SE Asia Standard Time").Date;
-    public string? CurrentSemester => Windows.Where(IsOpen).OrderByDescending(x => x.MoLucUtc).ThenBy(x => x.MaHocKy).FirstOrDefault()?.MaHocKy
-        ?? Semesters.Where(x => x.NgayBatDau <= Today && x.NgayKetThuc >= Today).OrderByDescending(x => x.NgayBatDau).ThenBy(x => x.MaHocKy).FirstOrDefault()?.MaHocKy;
+    // Học kỳ hiện tại lấy theo ngày hôm nay; ngoài mọi học kỳ (kỳ nghỉ) thì lấy học kỳ đang mở đăng ký.
+    public string? CurrentSemester => Semesters.Where(x => x.NgayBatDau <= Today && x.NgayKetThuc >= Today).OrderByDescending(x => x.NgayBatDau).ThenBy(x => x.MaHocKy).FirstOrDefault()?.MaHocKy
+        ?? Windows.Where(IsOpen).OrderByDescending(x => x.MoLucUtc).ThenBy(x => x.MaHocKy).FirstOrDefault()?.MaHocKy;
     public bool IsOpen(DotDangKyHocPhan window) => window.ChoPhepDangKy && window.MoLucUtc <= NowUtc && NowUtc < window.DongLucUtc;
     public int? MaxCredits(string semester) => Windows.Any(x => x.MaHocKy == semester && IsOpen(x) && x.LaHocKyHe) ? null
         : Profile?.GpaTichLuy is < 2m ? 14 : null;
@@ -34,7 +36,20 @@ public sealed class StudentRegistrationRules
         var previous = Previous(course, semester).ToList();
         if (previous.Any(x => x.DiemChu != "F")) return "caithien";
         if (previous.Any(x => x.DiemChu == "F")) return "lai";
-        return Profile is not null && Curriculum.Any(x => x.MaMonHoc == course && x.ThuTuHocKy > Profile.ThuTuHocKy) ? "vuot" : "moi";
+        return Profile is not null && Curriculum.Any(x => x.MaMonHoc == course && x.ThuTuHocKy > Progress(semester)) ? "vuot" : "moi";
+    }
+    /// <summary>
+    /// Tiến độ khi đăng ký cho một học kỳ: học kỳ thứ mấy của khóa (HK2-2627 với khóa 2024 là học kỳ 6),
+    /// không thấp hơn tiến độ trong hồ sơ học vụ. Môn thuộc học kỳ sau mốc này mới là học vượt.
+    /// </summary>
+    public int Progress(string semester)
+    {
+        var current = Profile?.ThuTuHocKy ?? 0;
+        var match = System.Text.RegularExpressions.Regex.Match(semester ?? "", @"^HK([123])-(\d{2})\d{2}$");
+        if (IntakeYear is not { } intake || !match.Success) return current;
+        var term = int.Parse(match.Groups[1].Value);
+        var ordinal = (2000 + int.Parse(match.Groups[2].Value) - intake) * 2 + Math.Min(term, 2);
+        return Math.Max(current, ordinal);
     }
     public string? Block(LopHocPhan course, string type, bool selfRegistration = true)
     {
@@ -69,10 +84,13 @@ public sealed class StudentRegistrationRules
         var student = await db.SinhViens.AsNoTracking().SingleAsync(x => x.MaSinhVien == studentCode, ct);
         var major = student.Nganh?.Trim() ?? ""; var intake = student.KhoaHoc?.Trim() ?? "";
         var majors = await db.Database.SqlQuery<string>($"SELECT maNganh AS Value FROM NganhHoc WHERE maNganh={major} OR tenNganh={major}").ToListAsync(ct);
-        var intakes = await db.Database.SqlQuery<string>($"SELECT maKhoa AS Value FROM KhoaTuyenSinh WHERE maKhoa={intake} OR CONVERT(nvarchar(10),namBatDau)={intake}").ToListAsync(ct);
+        // Hồ sơ sinh viên ghi khóa dạng "2024 - 2028": lấy năm đầu để khớp năm bắt đầu của khóa tuyển sinh.
+        var intakeYear = System.Text.RegularExpressions.Regex.Match(intake, @"\d{4}").Value;
+        var intakes = await db.Database.SqlQuery<string>($"SELECT maKhoa AS Value FROM KhoaTuyenSinh WHERE maKhoa={intake} OR CONVERT(nvarchar(10),namBatDau)={intake} OR CONVERT(nvarchar(10),namBatDau)={intakeYear}").ToListAsync(ct);
         var plans = await db.KeHoachDaoTaos.Where(x => majors.Contains(x.MaNganh) && intakes.Contains(x.MaKhoa)).Select(x => x.Id).ToListAsync(ct);
         return new()
         {
+            IntakeYear = int.TryParse(intakeYear, out var year) ? year : null,
             Profile = await db.HoSoHocVus.AsNoTracking().SingleOrDefaultAsync(x => x.MaSinhVien == studentCode, ct),
             Results = await db.KetQuaHocPhans.AsNoTracking().Include(x => x.HocKy).Where(x => x.MaSinhVien == studentCode).ToListAsync(ct),
             Curriculum = await db.MonKeHoachDaoTaos.AsNoTracking().Where(x => plans.Contains(x.KeHoachDaoTaoId)).ToListAsync(ct),

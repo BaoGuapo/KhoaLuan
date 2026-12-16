@@ -1,18 +1,67 @@
-@model IReadOnlyCollection<TeachingAssignmentModel>
-@{ ViewData["Title"] = "Lịch giảng dạy"; }
-<div class="page-heading"><div><p class="eyebrow blue">GIẢNG VIÊN</p><h1>Lịch giảng dạy và lớp phụ trách</h1><p>Dữ liệu được tải theo tài khoản giảng viên đang đăng nhập.</p></div></div>
+@model LecturerScheduleViewModel
+@{
+    ViewData["Title"] = "Lịch giảng dạy";
+    var weekEnd = Model.WeekStart.AddDays(6);
+    var lessonsThisWeek = Model.PhanCong
+        .SelectMany(a => a.BuoiHoc.Where(b => b.NgayHoc.Date >= Model.WeekStart && b.NgayHoc.Date <= weekEnd).Select(b => (Class: a, Session: b)))
+        .ToList();
+    var classes = Model.PhanCong.GroupBy(x => x.MaLopHocPhan).Select(g => g.First()).ToList();
+}
+<header class="pt-heading"><div><p class="pt-breadcrumb">Giảng dạy / Lịch giảng dạy</p><h1>Lịch giảng dạy</h1><p>Tuần @Model.WeekStart.ToString("dd/MM/yyyy") – @weekEnd.ToString("dd/MM/yyyy")</p></div><a class="pt-link" asp-controller="QrAttendance" asp-action="Index">Mở điểm danh QR →</a></header>
 
-<div class="schedule-cards">
-@foreach (var item in Model)
-{
-    <article class="schedule-item">
-        <div class="schedule-day">@(item.ThuTrongTuan == 8 ? "CN" : $"T{item.ThuTrongTuan}")<small>Tiết @item.TietBatDau-@item.TietKetThuc</small></div>
-        <div class="schedule-content"><p class="eyebrow blue">@item.MaLopHocPhan</p><h2>@item.TenMonHoc</h2><p>@item.TenHocKy · @item.MaPhong - @item.TenPhong</p><span class="badge badge-success">Sĩ số @item.SiSoHienTai/@item.SiSoToiDa</span></div>
-        <a class="button primary-link" asp-action="QuanLyLop" asp-route-maLop="@item.MaLopHocPhan">Quản lý lớp</a><a class="button secondary" asp-action="NhapDiem" asp-route-maLop="@item.MaLopHocPhan">Nhập điểm</a>
-    </article>
-}
-@if (Model.Count == 0)
-{
-    <div class="panel empty-state">Bạn chưa được phân công lớp học phần nào.</div>
-}
+<div class="pt-calendar-toolbar">
+    <p class="pt-table-note">@lessonsThisWeek.Count buổi dạy trong tuần · @classes.Count lớp phụ trách</p>
+    <div class="pt-week-nav"><a class="button" asp-route-tuan="@Model.WeekStart.AddDays(-7).ToString("yyyy-MM-dd")" aria-label="Tuần trước">←</a><a class="button" asp-route-tuan="">Tuần hiện tại</a><a class="button" asp-route-tuan="@Model.WeekStart.AddDays(7).ToString("yyyy-MM-dd")" aria-label="Tuần sau">→</a></div>
 </div>
+
+@if (Model.PhanCong.Count == 0)
+{
+    <section class="pt-empty"><h2>Chưa có lịch giảng dạy</h2><p>Bạn chưa được phân công lớp học phần nào.</p></section>
+}
+else
+{
+    @if (lessonsThisWeek.Count == 0 && Model.NextTeachingWeek is { } next && next != Model.WeekStart)
+    {
+        <p class="pt-notice">Tuần này không có buổi dạy. <a asp-route-tuan="@next.ToString("yyyy-MM-dd")">Xem tuần có buổi dạy gần nhất (@next.ToString("dd/MM/yyyy"))</a></p>
+    }
+    <div class="pt-week-grid">
+    @for (var day = 0; day < 7; day++)
+    {
+        var date = Model.WeekStart.AddDays(day); var weekday = day + 2;
+        var lessons = lessonsThisWeek.Where(x => x.Session.NgayHoc.Date == date).OrderBy(x => x.Class.TietBatDau).ToList();
+        <section class="pt-day@(date == Model.Today ? " is-today" : "")"><header><h2>@(weekday == 8 ? "Chủ nhật" : $"Thứ {weekday}")</h2><span>@date.ToString("dd/MM")@(date == Model.Today ? " · Hôm nay" : "")</span></header>
+        @if (lessons.Count == 0) { <p class="pt-no-lesson">Không có lịch</p> }
+        @foreach (var lesson in lessons)
+        {
+            <a class="pt-lesson pt-lesson-link" asp-action="QuanLyLop" asp-route-maLop="@lesson.Class.MaLopHocPhan" asp-route-maBuoiHoc="@lesson.Session.MaBuoiHoc" title="Quản lý lớp và điểm danh buổi này">
+                <span>Tiết @lesson.Class.TietBatDau–@lesson.Class.TietKetThuc</span>
+                <h3>@lesson.Class.TenMonHoc</h3>
+                <p>@roomLabel(lesson.Class)</p>
+                <small>@lesson.Class.MaLopHocPhan · Sĩ số @lesson.Class.SiSoHienTai/@lesson.Class.SiSoToiDa@(lesson.Session.TrangThai == "DaChot" ? " · Đã chốt điểm danh" : "")</small>
+            </a>
+        }
+        </section>
+    }
+    </div>
+    <p class="pt-table-note">Lịch theo các buổi học thật của lớp phụ trách. Bấm vào một buổi để quản lý lớp và điểm danh buổi đó.</p>
+
+    <h2 class="pt-section-title">Lớp phụ trách</h2>
+    <div class="schedule-cards">
+    @foreach (var item in classes)
+    {
+        var slots = Model.PhanCong.Where(x => x.MaLopHocPhan == item.MaLopHocPhan)
+            .Select(x => $"{(x.ThuTrongTuan == 8 ? "CN" : $"T{x.ThuTrongTuan}")} tiết {x.TietBatDau}-{x.TietKetThuc}");
+        <article class="schedule-item">
+            <div class="schedule-day">@(item.ThuTrongTuan == 8 ? "CN" : $"T{item.ThuTrongTuan}")<small>Tiết @item.TietBatDau-@item.TietKetThuc</small></div>
+            <div class="schedule-content"><p class="eyebrow blue">@item.MaLopHocPhan</p><h2>@item.TenMonHoc</h2><p>@item.TenHocKy · @string.Join(", ", slots) · @roomLabel(item)</p><span class="badge badge-success">Sĩ số @item.SiSoHienTai/@item.SiSoToiDa</span></div>
+            <a class="button primary-link" asp-action="QuanLyLop" asp-route-maLop="@item.MaLopHocPhan">Quản lý lớp</a><a class="button secondary" asp-action="NhapDiem" asp-route-maLop="@item.MaLopHocPhan">Nhập điểm</a>
+        </article>
+    }
+    </div>
+}
+
+@functions {
+    private static string roomLabel(TeachingAssignmentModel item) =>
+        string.IsNullOrWhiteSpace(item.TenPhong) ? $"Phòng {item.MaPhong}"
+            : item.TenPhong.StartsWith("Phòng", StringComparison.OrdinalIgnoreCase) ? item.TenPhong : $"Phòng {item.TenPhong}";
+}

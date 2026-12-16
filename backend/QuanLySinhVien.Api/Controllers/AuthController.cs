@@ -11,7 +11,7 @@ namespace QuanLySinhVien.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IAuthService authService, IFaceRecognitionService faces) : ControllerBase
+public sealed class AuthController(IAuthService authService) : ControllerBase
 {
     [AllowAnonymous]
     [HttpPost("login")]
@@ -21,23 +21,14 @@ public sealed class AuthController(IAuthService authService, IFaceRecognitionSer
         return response is null ? Unauthorized(new { message = "Invalid credentials." }) : Ok(response);
     }
 
+    /// <summary>
+    /// API cũ nhận vector tính ở trình duyệt, không kiểm tra người thật nên ảnh tĩnh vẫn qua được.
+    /// Dùng <c>POST api/v1/qr-diem-danh/dang-nhap/thu-thach</c> và <c>dang-nhap/xac-minh</c>.
+    /// </summary>
     [Authorize(Roles = RoleNames.SinhVien)]
-    [EnableRateLimiting("face-login")]
-    [RequestSizeLimit(64 * 1024)]
     [HttpPost("verify-face")]
-    public async Task<IActionResult> VerifyFace(FaceDescriptorSamplesRequest request, CancellationToken cancellationToken)
-    {
-        var studentCode = User.Identity?.Name;
-        if (string.IsNullOrWhiteSpace(studentCode)) return Unauthorized();
-
-        var normalized = faces.NormalizeSamples(request.Descriptors);
-        if (!normalized.Succeeded)
-            return UnprocessableEntity(new { code = normalized.ErrorCode, message = normalized.ErrorMessage });
-
-        return await faces.VerifyStudentAsync(studentCode, normalized.Value!, cancellationToken)
-            ? NoContent()
-            : Unauthorized(new { code = "FaceNotMatched", message = "Khuôn mặt không khớp hồ sơ đã đăng ký." });
-    }
+    public IActionResult VerifyFace() => StatusCode(410, new { code = "LiveVerificationRequired",
+        message = "Xác thực khuôn mặt cần chụp trực tiếp và kiểm tra người thật. Hãy tải lại trang đăng nhập." });
 
     [Authorize]
     [HttpPost("change-password")]

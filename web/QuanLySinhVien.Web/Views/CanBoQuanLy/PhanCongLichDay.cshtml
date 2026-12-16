@@ -226,6 +226,8 @@
 
     // Lưu danh sách lịch đã xếp toàn hệ thống tránh trùng
     let globalBookedSchedules = [];
+    // Lịch đã chiếm trong toàn hệ thống (mọi lớp, kể cả lớp có sẵn) để tránh trùng giảng viên và phòng.
+    let lichHeThong = [];
     let autoSelectedSchedulesPerGroup = {}; 
 
     const danhSachThu = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
@@ -295,8 +297,59 @@
         }
     }
 
+    async function taiLichHeThong() {
+        try {
+            const rootApi = typeof API_BASE !== 'undefined' ? API_BASE : API_BASE_URL;
+            const res = await fetch(`${rootApi}/LopHocPhan/LichDaXep`);
+            if (res.ok) lichHeThong = await res.json();
+        } catch (e) { console.error("Lỗi nạp lịch đã xếp:", e); }
+    }
+
+    // "Thứ 3_Chiều (7-9)_B101" -> { thu: 3, tu: 7, den: 9, phong: 'B101' }; Chủ nhật là thứ 8.
+    function khungTuCard(cardId) {
+        const parts = String(cardId).split('_');
+        if (parts.length < 3) return null;
+        const thu = /nhật/i.test(parts[0]) ? 8 : parseInt(parts[0].replace(/\D/g, ''));
+        const tiet = parts[1].match(/(\d+)\s*-\s*(\d+)/);
+        if (!thu || !tiet) return null;
+        return { thu, tu: +tiet[1], den: +tiet[2], phong: parts[parts.length - 1].trim() };
+    }
+    const ngayMs = value => value ? Date.parse(String(value).slice(0, 10)) : 0;
+    // Hai khoảng ngày có chung ít nhất một ngày rơi đúng thứ của khung lịch.
+    function coNgayChung(aStart, aEnd, bStart, bEnd, thu) {
+        const from = Math.max(aStart, bStart), to = Math.min(aEnd, bEnd);
+        if (!from || !to || from > to) return false;
+        const target = thu === 8 ? 0 : thu - 1;
+        const day = new Date(from).getUTCDay();
+        return from + ((target - day + 7) % 7) * 86400000 <= to;
+    }
+    // Trùng khi cùng thứ, tiết chồng nhau, có chung ngày học và cùng phòng hoặc cùng giảng viên.
+    function timTrung(maNhom, maGV, khung, start, end) {
+        const ds = [
+            ...lichHeThong.filter(b => b.maLopHocPhan !== maNhom && !globalBookedSchedules.some(g => g.maNhom === b.maLopHocPhan))
+                .map(b => ({ maNhom: b.maLopHocPhan, maGV: b.maGiangVien, thu: b.thu, tu: b.tietBatDau, den: b.tietKetThuc, phong: b.phong, start: ngayMs(b.tuNgay), end: ngayMs(b.denNgay) })),
+            ...globalBookedSchedules.filter(g => g.maNhom !== maNhom)
+                .map(g => ({ maNhom: g.maNhom, maGV: g.maGV, ...(khungTuCard(g.cardId) || {}), start: g.startMs, end: g.endMs }))
+        ];
+        return ds.find(b => b.thu === khung.thu && b.tu <= khung.den && khung.tu <= b.den
+            && (b.phong === khung.phong || (maGV && b.maGV === maGV))
+            && coNgayChung(start, end, b.start, b.end, khung.thu));
+    }
+
+    // Ngày bắt đầu mặc định: ngày đầu học kỳ đang chọn (nếu học kỳ chưa bắt đầu), không thì hôm nay.
+    function ngayBatDauMacDinh() {
+        const today = new Date().toISOString().split('T')[0];
+        const ma = document.getElementById('cboHocKy')?.selectedOptions[0]?.dataset.ma || '';
+        const m = ma.match(/^HK([123])-(\d{2})\d{2}$/);
+        if (!m) return today;
+        const nam = 2000 + parseInt(m[2]);
+        const batDau = m[1] === '1' ? `${nam}-09-01` : m[1] === '2' ? `${nam + 1}-02-01` : `${nam + 1}-06-20`;
+        return batDau > today ? batDau : today;
+    }
+
     // 4.1 Tải danh sách nhóm đã phân công từ CSDL (khi F5 / Lọc)
     async function loadDaPhanCongFromDb() {
+        await taiLichHeThong();
         try {
             const rootApi = typeof API_BASE !== 'undefined' ? API_BASE : API_BASE_URL;
             let res = await fetch(`${rootApi}/LopHocPhan/GetDanhSachDaPhanCong`);
@@ -330,7 +383,8 @@
                                     cardId: cardId,
                                     startMs: currStart,
                                     endMs: currEnd,
-                                    maNhom: maNhom
+                                    maNhom: maNhom,
+                                    maGV: maGV
                                 });
                             });
                         }
@@ -408,6 +462,12 @@
         capNhatDanhSachHocKy(thoiGian, namBD);
     }
 
+    // Mã học kỳ thật trong hệ thống (HK1-2425...) để lớp CBQL tạo hiện bên đăng ký học phần của sinh viên.
+    function maHocKyThat(namHoc, hk) {
+        const hai = n => String(n % 100).padStart(2, '0');
+        return `HK${hk}-${hai(namHoc)}${hai(namHoc + 1)}`;
+    }
+
     function capNhatDanhSachHocKy(soNam, namBD) {
         soNam = parseFloat(soNam) || 4;
         namBD = parseInt(namBD) || 2026;
@@ -423,11 +483,11 @@
             
             if (hkCounter < totalSemesters) {
                 hkCounter++;
-                optionsHtml += `<option value="Nam${namIndex}_HK1">Học kỳ 1 (Năm học ${namHienTai} - ${namKetiap})</option>`;
+                optionsHtml += `<option value="Nam${namIndex}_HK1" data-ma="${maHocKyThat(namHienTai, 1)}">Học kỳ 1 (Năm học ${namHienTai} - ${namKetiap})</option>`;
             }
             if (hkCounter < totalSemesters) {
                 hkCounter++;
-                optionsHtml += `<option value="Nam${namIndex}_HK2">Học kỳ 2 (Năm học ${namHienTai} - ${namKetiap})</option>`;
+                optionsHtml += `<option value="Nam${namIndex}_HK2" data-ma="${maHocKyThat(namHienTai, 2)}">Học kỳ 2 (Năm học ${namHienTai} - ${namKetiap})</option>`;
             }
         }
 
@@ -543,7 +603,7 @@
         const wrapper = document.getElementById(`box_wrapper_${maNhomLop}`);
         if (!wrapper) return;
 
-        let today = new Date().toISOString().split('T')[0];
+        let today = ngayBatDauMacDinh();
         let monInfo = dsMonHocAllCache.find(x => (x.maMonHoc || x.MaMonHoc) === maMon) || {};
         let tietLT = monInfo.soTietLyThuyet ?? monInfo.SoTietLyThuyet ?? 15;
         let tietTH = monInfo.soTietThucHanh ?? monInfo.SoTietThucHanh ?? 0;
@@ -600,7 +660,7 @@
                     <div class="form-row">
                         <div class="label-col"><i class="bi bi-person-badge me-1 text-primary"></i>Giảng viên:</div>
                         <div class="input-col">
-                            <select class="form-select" id="cboGV_${maNhomLop}">${optionsGV}</select>
+                            <select class="form-select" id="cboGV_${maNhomLop}" onchange="xepLichTuDongForNhom('${maNhomLop}')">${optionsGV}</select>
                         </div>
                     </div>
                 </div>
@@ -784,8 +844,9 @@
 
         if (!bd || !ktRaw) return;
 
-        let currStart = parseDate(bd);
-        let currEnd = parseDate(ktRaw);
+        let currStart = ngayMs(bd);
+        let currEnd = ngayMs(ktRaw);
+        const maGV = document.getElementById(`cboGV_${maNhomLop}`)?.value || '';
 
         let cacPhong = (loai === 'TH') ? danhSachPhongDB.TH : danhSachPhongDB.LT;
         let cacCa = (loai === 'TH') ? caThucHanh : caLyThuyet;
@@ -802,16 +863,9 @@
                     if (selectedCards.length >= soBuoi) break;
 
                     let cardId = `${thu}_${ca}_${phong}`;
-                    let isConflict = false;
-
-                    for (let booked of globalBookedSchedules) {
-                        if (booked.cardId === cardId && booked.maNhom !== maNhomLop) {
-                            if (currStart <= booked.endMs && currEnd >= booked.startMs) {
-                                isConflict = true;
-                                break;
-                            }
-                        }
-                    }
+                    const khung = khungTuCard(cardId);
+                    // Tránh trùng giảng viên/phòng với mọi lớp khác trong toàn hệ thống.
+                    let isConflict = !khung || !!timTrung(maNhomLop, maGV, khung, currStart, currEnd);
 
                     if (!isConflict) {
                         selectedCards.push({ cardId, thu, ca, phong });
@@ -828,7 +882,8 @@
                 cardId: c.cardId,
                 startMs: currStart,
                 endMs: currEnd,
-                maNhom: maNhomLop
+                maNhom: maNhomLop,
+                maGV: maGV
             });
         });
 
@@ -867,7 +922,7 @@
         const bd = bdInput.value;
         const ktDisplay = ktInput.value;
         const ktRaw = ktInput.dataset.raw || ktInput.value;
-        const maHocKy = hkSelect ? hkSelect.value : "HK1";
+        const maHocKy = hkSelect ? (hkSelect.selectedOptions[0]?.dataset.ma || hkSelect.value) : "HK1";
 
         if (!maGiangVien) return alert("Vui lòng chọn Giảng viên phân công cho nhóm này!");
         
@@ -901,11 +956,15 @@
 
             if (!res.ok) {
                 let errText = await res.text();
-                alert(`Lưu CSDL thất bại: ${errText}`);
+                try { errText = JSON.parse(errText).message || errText; } catch { }
+                alert(`Lưu phân công thất bại:\n${errText}`);
+                await taiLichHeThong();
+                xepLichTuDongForNhom(maNhomLop);
                 return;
             }
 
             alert(`Đã lưu thành công nhóm [${maNhomLop}] vào CSDL SQL Server!`);
+            await taiLichHeThong();
             daPhanCongCache[maNhomLop] = payload;
             renderViewModeNhomLop(maNhomLop, maMon, stc, payload);
 

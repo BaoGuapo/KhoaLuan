@@ -86,7 +86,7 @@
                     <td><strong>@item.MaSinhVien</strong><small>@item.HoTen</small></td>
                     <td>@item.Email<small>@(item.SoDienThoai ?? "Chưa có SĐT")</small></td>
                     <td><span class="badge @AttendanceBadge(item.TrangThaiBuoiHoc)">@AttendanceLabel(item.TrangThaiBuoiHoc)</span>@if (item.KetQuaViTri == "NgoaiKhuonVien") { <span class="badge badge-warning">Ngoài khuôn viên@(item.KhoangCachMet.HasValue ? $" · {item.KhoangCachMet.Value:0} m" : "")</span> }@if (daSua.Contains(item.MaSinhVien)) { <span class="badge">Đã sửa tay</span> }</td>
-                    <td>@(item.ThoiGianCheckIn.HasValue ? item.ThoiGianCheckIn.Value.ToLocalTime().ToString("HH:mm dd/MM/yyyy") : "—")</td>
+                    <td>@(item.ThoiGianCheckIn.HasValue ? GioVietNam.TuUtc(item.ThoiGianCheckIn.Value).ToString("HH:mm dd/MM/yyyy") : "—")</td>
                     @if (coTheSua)
                     {
                         <td><button class="button secondary" type="button" data-correct-open data-student="@item.MaSinhVien" data-name="@item.HoTen" data-status="@item.TrangThaiBuoiHoc">Sửa</button></td>

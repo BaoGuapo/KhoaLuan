@@ -5,16 +5,18 @@ using QuanLySinhVien.Api.Models.Entities;
 namespace QuanLySinhVien.Api.Services;
 
 /// <summary>
-/// Chốt điểm danh một buổi học: ghi Vắng cho sinh viên chưa có kết quả (hoặc Có mặt cả lớp khi tự chốt
-/// buổi không được điểm danh), tính lại mức cảnh báo,
+/// Chốt điểm danh một buổi học: ghi Vắng cho sinh viên chưa có kết quả (buổi tự chốt mà không
+/// được điểm danh thì không ghi kết quả nào), tính lại mức cảnh báo,
 /// đóng phiên QR và gửi thư khi mức cảnh báo tăng. Dùng chung cho nút chốt và việc tự chốt khi hết giờ.
 /// </summary>
-public sealed class AttendanceFinalizer(AppDbContext db, AttendanceEmailNotifier notifier)
+public sealed class AttendanceFinalizer(AppDbContext db, AttendanceEmailNotifier notifier, AttendanceWarningOptions? warningOptions = null)
 {
+    private readonly AttendanceWarningOptions _warning = warningOptions ?? new AttendanceWarningOptions();
+
     /// <summary>
     /// Chốt buổi học; trả về false khi không tìm thấy buổi. Buổi đã chốt được bỏ qua.
     /// Khi tự chốt mà giảng viên không điểm danh gì cả buổi (không mở phiên QR, không ghi kết quả nào),
-    /// cả lớp được tính có mặt thay vì vắng, để sinh viên không bị cảnh báo oan.
+    /// buổi chỉ được chốt, không ghi Có mặt hay Vắng cho ai.
     /// </summary>
     public Task<bool> FinalizeAsync(string maBuoiHoc, CancellationToken ct, bool tuDong = false) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -34,17 +36,13 @@ public sealed class AttendanceFinalizer(AppDbContext db, AttendanceEmailNotifier
                 .Where(x => x.MaBuoiHoc == maBuoiHoc)
                 .Select(x => x.MaSinhVien)
                 .ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // Buổi giảng viên không điểm danh gì (không mở QR, không ghi kết quả) chỉ được chốt, không ghi
+            // kết quả cho ai: ghi Có mặt sẽ khiến sinh viên chưa quét thấy "đã điểm danh", ghi Vắng thì cảnh báo oan.
             var khongDiemDanh = tuDong && existingCodes.Count == 0
                 && !await db.PhienDiemDanhs.AnyAsync(x => x.MaBuoiHoc == maBuoiHoc, ct);
-            foreach (var enrollment in enrollments.Where(x => !existingCodes.Contains(x.MaSinhVien)))
-            {
-                db.ChiTietDiemDanhs.Add(new ChiTietDiemDanh
-                {
-                    MaBuoiHoc = maBuoiHoc,
-                    MaSinhVien = enrollment.MaSinhVien,
-                    TrangThai = khongDiemDanh ? "CoMat" : "Vang"
-                });
-            }
+            if (!khongDiemDanh)
+                foreach (var enrollment in enrollments.Where(x => !existingCodes.Contains(x.MaSinhVien)))
+                    db.ChiTietDiemDanhs.Add(new ChiTietDiemDanh { MaBuoiHoc = maBuoiHoc, MaSinhVien = enrollment.MaSinhVien, TrangThai = "Vang" });
 
             session.TrangThaiBuoiHoc = "DaChot";
             session.ThoiGianDiemDanh ??= DateTime.UtcNow;
@@ -67,19 +65,19 @@ public sealed class AttendanceFinalizer(AppDbContext db, AttendanceEmailNotifier
         CancellationToken ct)
     {
         var warningChanges = new List<(string MaSinhVien, string MucCu, string MucMoi, int SoBuoiVang)>();
+        // Tổng số buổi của mỗi lớp (đã xếp lịch, gồm cả buổi chưa học) là mẫu số của tỉ lệ vắng.
+        var tongSoBuoi = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var enrollment in enrollments)
         {
             var mucCu = enrollment.TrangThaiCanhBao ?? "BinhThuong";
+            if (!tongSoBuoi.TryGetValue(enrollment.MaLopHocPhan, out var tong))
+                tongSoBuoi[enrollment.MaLopHocPhan] = tong = await db.BuoiHocs
+                    .CountAsync(x => x.LichHoc.MaLopHocPhan == enrollment.MaLopHocPhan, ct);
             enrollment.TongSoBuoiVang = await db.ChiTietDiemDanhs.CountAsync(x =>
                 x.MaSinhVien == enrollment.MaSinhVien
                 && x.BuoiHoc.LichHoc.MaLopHocPhan == enrollment.MaLopHocPhan
                 && x.TrangThai == "Vang", ct);
-            enrollment.TrangThaiCanhBao = enrollment.TongSoBuoiVang switch
-            {
-                >= 4 => "CamThi",
-                >= 2 => "CanhBao",
-                _ => "BinhThuong"
-            };
+            enrollment.TrangThaiCanhBao = AttendanceWarningRules.MucCanhBao(enrollment.TongSoBuoiVang, tong, _warning);
             warningChanges.Add((enrollment.MaSinhVien, mucCu, enrollment.TrangThaiCanhBao, enrollment.TongSoBuoiVang));
         }
         return warningChanges;

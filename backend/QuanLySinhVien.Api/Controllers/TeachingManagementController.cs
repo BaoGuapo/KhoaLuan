@@ -474,7 +474,7 @@ public sealed class TeachingManagementController(AppDbContext db, AttendanceEmai
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             if (warningChanges.Count > 0)
-                await notifier.NotifyAttendanceWarningsAsync(maLop, warningChanges, ct);
+                await notifier.NotifyAttendanceWarningsAsync(maLop, warningChanges, ct, lyDo);
             return (IActionResult)NoContent();
         });
     }
@@ -585,7 +585,11 @@ public sealed class TeachingManagementController(AppDbContext db, AttendanceEmai
                 x.TietBatDau,
                 x.TietKetThuc,
                 x.MaPhong,
-                x.PhongHoc.TenPhong))
+                x.PhongHoc.TenPhong)
+            {
+                BuoiHoc = x.BuoiHocs.OrderBy(b => b.NgayHocCuThe)
+                    .Select(b => new TeachingSessionDateResponse(b.MaBuoiHoc, b.NgayHocCuThe, b.TrangThaiBuoiHoc)).ToList()
+            })
             .ToListAsync(ct);
 
     private async Task<TeachingAssignmentResponse?> GetAssignmentAsync(

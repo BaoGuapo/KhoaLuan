@@ -122,7 +122,7 @@ public sealed class DaoTaoController(AppDbContext db, TrainingEnrollmentService 
         var majorValue = student.Nganh?.Trim() ?? "";
         var intakeValue = student.KhoaHoc?.Trim() ?? "";
         var eligibleMajors = await db.Database.SqlQuery<string>($"SELECT maNganh AS Value FROM NganhHoc WHERE maNganh={majorValue} OR tenNganh={majorValue}").ToListAsync(ct);
-        var eligibleIntakes = await db.Database.SqlQuery<string>($"SELECT maKhoa AS Value FROM KhoaTuyenSinh WHERE maKhoa={intakeValue} OR CONVERT(nvarchar(10),namBatDau)={intakeValue}").ToListAsync(ct);
+        var eligibleIntakes = await db.Database.SqlQuery<string>($"SELECT maKhoa AS Value FROM KhoaTuyenSinh WHERE maKhoa={intakeValue} OR CONVERT(nvarchar(10),namBatDau)={intakeValue} OR CONVERT(nvarchar(10),namBatDau)={System.Text.RegularExpressions.Regex.Match(intakeValue, @"\d{4}").Value}").ToListAsync(ct);
         var eligibleApplications = db.ApDungHocKys.Where(x => eligibleMajors.Contains(x.KeHoach.MaNganh) && eligibleIntakes.Contains(x.KeHoach.MaKhoa)).Select(x => x.Id);
         var lopHocPhans = await db.LopHocPhans
             .AsNoTracking()
@@ -182,12 +182,26 @@ public sealed class DaoTaoController(AppDbContext db, TrainingEnrollmentService 
         return StatusCode(result.StatusCode, new { message = result.Message });
     }
 
+    [HttpDelete("dang-ky-hoc-phan/sinh-vien-tu-dang-ky/{maLopHocPhan}")]
+    [Authorize(Roles = RoleNames.SinhVien)]
+    public async Task<IActionResult> SinhVienHuyDangKy(string maLopHocPhan, CancellationToken ct)
+    {
+        var maSinhVien = User.Identity?.Name;
+        if (string.IsNullOrWhiteSpace(maSinhVien)
+            || !await db.SinhViens.AnyAsync(x => x.MaSinhVien == maSinhVien && x.TrangThaiTaiKhoan, ct))
+            return Unauthorized();
+
+        var result = await enrollment.CancelAsync(maSinhVien, maLopHocPhan, ct);
+        return StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
     [Authorize(Roles = RoleNames.SinhVien)]
     [HttpGet("dang-ky-hoc-phan/da-dang-ky")]
     public async Task<IActionResult> MyEnrollments(CancellationToken ct)
     {
         var code = User.Identity?.Name;
         if (string.IsNullOrWhiteSpace(code)) return Unauthorized();
+        var started = TrainingEnrollmentService.StartedClassCodes(db, TrainingEnrollmentService.VietnamToday(DateTime.UtcNow));
         return Ok(await db.DanhSachSinhVienLops.AsNoTracking().Where(x => x.MaSinhVien == code)
             .OrderBy(x => x.LopHocPhan.MaHocKy).ThenBy(x => x.LopHocPhan.MaMonHoc)
             .Select(x => new
@@ -195,6 +209,7 @@ public sealed class DaoTaoController(AppDbContext db, TrainingEnrollmentService 
                 x.MaLopHocPhan, x.LopHocPhan.MaMonHoc, x.LopHocPhan.MonHoc.TenMonHoc, x.LoaiDangKy,
                 SoTinChiLyThuyet = (int?)x.LopHocPhan.MonHoc.SoTinChiLyThuyet ?? 0, SoTinChiThucHanh = (int?)x.LopHocPhan.MonHoc.SoTinChiThucHanh ?? 0,
                 x.LopHocPhan.MaHocKy, HoTen = x.LopHocPhan.GiangVien.HoTen, ThoiGianDangKy = (DateTime?)x.ThoiGianDangKy,
+                DaBatDauHoc = started.Contains(x.MaLopHocPhan),
                 LichHoc = x.LopHocPhan.LichHocs.Select(l => new
                     { l.ThuTrongTuan, l.TietBatDau, l.TietKetThuc, l.PhongHoc.TenPhong })
             }).ToListAsync(ct));

@@ -16,11 +16,12 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
     IFaceRecognitionService faces, FaceReviewPhotos reviewPhotos, IFacePhotoStorage photoStorage,
     CampusLocationSettings campus, AttendanceDemoSettings demo, ILogger<QrAttendanceController> logger) : ControllerBase
 {
-    private const string Managers = RoleNames.GiangVien + "," + RoleNames.Admin + "," + RoleNames.CanBoQuanLy;
+    // Chỉ giảng viên phụ trách lớp mới mở, chiếu, đóng phiên QR và xem kết quả phiên; Admin/CBQL không tạo phiên điểm danh.
+    private const string Lecturers = RoleNames.GiangVien;
     private const string FaceApprovers = RoleNames.Admin + "," + RoleNames.CanBoQuanLy;
     private string Student => User.Identity!.Name!;
     private bool IsManager => User.IsInRole(RoleNames.Admin) || User.IsInRole(RoleNames.CanBoQuanLy);
-    private IQueryable<BuoiHoc> ManagedLessons() => db.BuoiHocs.Where(x => IsManager || x.LichHoc.LopHocPhan.MaGiangVien == Student);
+    private IQueryable<BuoiHoc> ManagedLessons() => db.BuoiHocs.Where(x => x.LichHoc.LopHocPhan.MaGiangVien == Student);
     private ObjectResult Error(string code, string message, int status = 422) => StatusCode(status, new { code, message });
     private ObjectResult AlreadyRegistered(bool approved) => Error(approved ? "ProfileLocked" : "ProfilePendingApproval",
         approved ? "Hồ sơ khuôn mặt đã được duyệt và dùng chung cho tất cả lớp. Không cần đăng ký lại."
@@ -28,14 +29,14 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
 
     /// <summary>
     /// Lý do không được mở phiên QR, hoặc null khi được mở. Chỉ mở cho buổi hôm nay; giảng viên
-    /// còn phải trong giờ lên lớp, học vụ được mở cả ngày. Chế độ demo bỏ qua cả hai điều kiện.
+    /// còn phải trong giờ lên lớp. Chế độ demo bỏ qua cả hai điều kiện.
     /// </summary>
     private (string Code, string Message)? OpenLockReason(BuoiHoc lesson)
     {
         if (demo.BoQuaKhungGio) return null;
         if (lesson.NgayHocCuThe.Date != ClassPeriods.BayGioVietNam().Date)
             return ("OutsideAttendanceDay", $"Chỉ mở điểm danh QR cho buổi học hôm nay. Buổi này diễn ra ngày {lesson.NgayHocCuThe:dd/MM/yyyy}.");
-        if (IsManager || ClassPeriods.DangTrongKhungGio(lesson.NgayHocCuThe, lesson.LichHoc.TietBatDau, lesson.LichHoc.TietKetThuc))
+        if (ClassPeriods.DangTrongKhungGio(lesson.NgayHocCuThe, lesson.LichHoc.TietBatDau, lesson.LichHoc.TietKetThuc))
             return null;
         var khung = ClassPeriods.KhungGioDiemDanh(lesson.NgayHocCuThe, lesson.LichHoc.TietBatDau, lesson.LichHoc.TietKetThuc);
         return ("OutsideAttendanceWindow", khung is null
@@ -55,7 +56,7 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
         catch (FaceEvidenceException e) { return Error(e.Code, e.Message, e.Code == "AiServiceUnavailable" ? 503 : 422); }
     }
 
-    [HttpGet("buoi-hoc"), Authorize(Roles = Managers)]
+    [HttpGet("buoi-hoc"), Authorize(Roles = Lecturers)]
     public async Task<IActionResult> Lessons(CancellationToken ct)
     {
         // Chỉ điểm danh buổi hôm nay; chế độ demo mở rộng ra 7 ngày trước đến 14 ngày tới để trình diễn.
@@ -74,7 +75,7 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
         return Ok(rows);
     }
 
-    [HttpPost("buoi-hoc/{code}/mo"), Authorize(Roles = Managers)]
+    [HttpPost("buoi-hoc/{code}/mo"), Authorize(Roles = Lecturers)]
     public async Task<IActionResult> Open(string code, OpenAttendanceRequest request, CancellationToken ct)
     {
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -98,7 +99,7 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
         });
     }
 
-    [HttpGet("phien/{id:guid}/qr"), Authorize(Roles = Managers)]
+    [HttpGet("phien/{id:guid}/qr"), Authorize(Roles = Lecturers)]
     public async Task<IActionResult> GetQr(Guid id, CancellationToken ct)
     {
         var session = await db.PhienDiemDanhs.AsNoTracking().Include(x => x.BuoiHoc).ThenInclude(x => x.LichHoc)
@@ -107,14 +108,15 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
         if (!await ManagedLessons().AnyAsync(x => x.MaBuoiHoc == session.MaBuoiHoc, ct)) return Forbid();
         if (!session.ConHieuLuc || session.BuoiHoc.TrangThaiBuoiHoc == "DaChot") return Error("SessionClosed", "Phiên điểm danh đã đóng hoặc hết hạn.", 409);
         var sessionExpires = DateTime.SpecifyKind(session.HetHanLucUtc, DateTimeKind.Utc);
-        var expires = new[] { DateTime.UtcNow.AddSeconds(30), sessionExpires }.Min();
+        var issuedAt = DateTime.UtcNow;
+        var expires = new[] { issuedAt.AddSeconds(AttendanceQrTokens.LifetimeSeconds), sessionExpires }.Min();
         Response.Headers.CacheControl = "no-store";
         return Ok(new AttendanceQrResponse(id, session.MaBuoiHoc, session.BuoiHoc.LichHoc.MaLopHocPhan,
             session.BuoiHoc.LichHoc.LopHocPhan.MonHoc.TenMonHoc, sessionExpires,
-            qr.Issue(id, session.QrTokenHash, expires), expires));
+            qr.Issue(id, session.QrTokenHash, expires), expires, issuedAt));
     }
 
-    [HttpPost("phien/{id:guid}/dong"), Authorize(Roles = Managers)]
+    [HttpPost("phien/{id:guid}/dong"), Authorize(Roles = Lecturers)]
     public async Task<IActionResult> Close(Guid id, CancellationToken ct)
     {
         var session = await db.PhienDiemDanhs.FindAsync([id], ct);
@@ -124,7 +126,7 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
         await db.SaveChangesAsync(ct); return NoContent();
     }
 
-    [HttpGet("phien/{id:guid}/ket-qua"), Authorize(Roles = Managers)]
+    [HttpGet("phien/{id:guid}/ket-qua"), Authorize(Roles = Lecturers)]
     public async Task<IActionResult> Results(Guid id, CancellationToken ct)
     {
         var session = await db.PhienDiemDanhs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
@@ -163,6 +165,9 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
     [HttpPost("xac-nhan"), Authorize(Roles = RoleNames.SinhVien), RequestSizeLimit(4_500_000)]
     public async Task<IActionResult> Confirm(FaceEvidenceRequest request, CancellationToken ct)
     {
+        // Kiểm vị trí trước khi dùng lượt xác minh: thiếu vị trí thì sinh viên quay lại bước quét QR.
+        if (CampusLocation.KiemTraBatBuoc(campus, request.ViTri) is { } loiViTri)
+            return Error("LocationRequired", loiViTri);
         var challenge = await ClaimChallenge(request.ChallengeId, "Attendance", ct);
         if (challenge is null) return Error("ChallengeExpired", "Lượt xác minh đã dùng hoặc hết hạn. Vui lòng quét QR lại.", 409);
         try
@@ -190,7 +195,7 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
                 if (record?.TrangThai is "CoMat" or "DiTre") return Error("AlreadyCheckedIn", "Bạn đã điểm danh buổi này.", 409);
                 if (record is null) { record = new() { MaBuoiHoc = session.MaBuoiHoc, MaSinhVien = Student }; db.ChiTietDiemDanhs.Add(record); }
                 record.TrangThai = "CoMat"; record.ThoiGianCheckIn = DateTime.UtcNow;
-                // Vị trí chỉ để ghi nhận và cảnh báo, không chặn điểm danh.
+                // Vị trí đã được kiểm bắt buộc ở đầu hàm; ở đây chỉ ghi trong/ngoài khuôn viên cho giảng viên.
                 var viTri = CampusLocation.GhiNhanVao(record, campus, request.ViTri);
                 await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
                 logger.LogInformation("QR attendance accepted for {StudentCode}, lesson {LessonCode}, challenge {ChallengeId}, location {Location}", Student, session.MaBuoiHoc, challenge.Id, viTri.KetQua);
@@ -243,6 +248,45 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
         if (existing is not null && existing.RejectedAtUtc == null) return AlreadyRegistered(existing.ApprovedAtUtc != null);
         var challenge = await CreateChallenge("Enrollment", null, DateTime.UtcNow.AddMinutes(2), ct);
         return Ok(new FaceChallengeResponse(challenge.Id, challenge.ExpiresAtUtc, challenge.Direction, Student, student.HoTen, null, null, null));
+    }
+
+    /// <summary>
+    /// Bước 2 của đăng nhập web: cấp thử thách quay đầu như khi điểm danh. Ảnh được kiểm tra người thật
+    /// (MiniFASNetV2), động tác và đối chiếu 1:1 ở backend, không nhận vector tính sẵn từ trình duyệt.
+    /// </summary>
+    [HttpPost("dang-nhap/thu-thach"), Authorize(Roles = RoleNames.SinhVien)]
+    public async Task<IActionResult> LoginChallenge(CancellationToken ct)
+    {
+        var student = await db.SinhViens.AsNoTracking().SingleOrDefaultAsync(x => x.MaSinhVien == Student, ct);
+        if (student is null) return NotFound();
+        if (!await db.HoSoKhuonMats.AnyAsync(x => x.MaSinhVien == Student && x.RejectedAtUtc == null, ct))
+            return Error("FaceProfileMissing", "Tài khoản chưa có hồ sơ khuôn mặt để xác thực đăng nhập.");
+        var challenge = await CreateChallenge("Login", null, DateTime.UtcNow.AddMinutes(2), ct);
+        return Ok(new FaceChallengeResponse(challenge.Id, challenge.ExpiresAtUtc, challenge.Direction, Student, student.HoTen, null, null, null));
+    }
+
+    [HttpPost("dang-nhap/xac-minh"), Authorize(Roles = RoleNames.SinhVien), RequestSizeLimit(4_500_000)]
+    public async Task<IActionResult> LoginVerify(FaceEvidenceRequest request, CancellationToken ct)
+    {
+        var challenge = await ClaimChallenge(request.ChallengeId, "Login", ct);
+        if (challenge is null) return Error("ChallengeExpired", "Lượt xác thực đã dùng hoặc hết hạn. Hãy quét lại.", 409);
+        try
+        {
+            await BindEvidence(challenge, request.Frames, ct);
+            var samples = await evidence.AnalyzeAsync(request.Frames, challenge.Direction, ct);
+            var normalized = faces.NormalizeSamples(samples);
+            if (!normalized.Succeeded) return Error(normalized.ErrorCode!, normalized.ErrorMessage!);
+            foreach (var sample in samples)
+                if (!await faces.VerifyStudentAsync(Student, sample, ct))
+                    return Error("FaceNotMatched", "Khuôn mặt không khớp hồ sơ đã đăng ký.", 401);
+            logger.LogInformation("Face login accepted for {StudentCode}, challenge {ChallengeId}", Student, challenge.Id);
+            return NoContent();
+        }
+        catch (FaceEvidenceException e)
+        {
+            logger.LogInformation("Face login rejected for {StudentCode}, challenge {ChallengeId}: {Code}", Student, challenge.Id, e.Code);
+            return Error(e.Code, e.Message, e.Code == "AiServiceUnavailable" ? 503 : 422);
+        }
     }
 
     [HttpPost("ho-so"), Authorize(Roles = RoleNames.SinhVien), RequestSizeLimit(4_500_000)]
@@ -307,6 +351,8 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
         return Ok(new { maSinhVien = code, profile.SinhVien.HoTen, profile.SinhVien.LopHoc, profile.ThoiGianCapNhat,
             profileVersion = profile.ReviewVersion, identityPhotoVersion = photo?.Version,
             anhThe = identity is null ? null : FaceReviewPhotos.DataUrl(identity),
+            anhTheMau = identity is null ? SamplePhoto.Url(code) : null,
+            duyetBangAnhMau = identity is null && demo.DuyetBangAnhMau,
             anhDangKy = registration,
             anhTheCapNhatBoi = photo?.UpdatedBy, anhTheCapNhatLucUtc = photo?.UpdatedAtUtc,
             daDuyet = profile.ApprovedAtUtc != null, biTuChoi = profile.RejectedAtUtc != null,
@@ -359,7 +405,8 @@ public sealed class QrAttendanceController(AppDbContext db, AttendanceQrTokens q
             var photo = await db.StudentIdentityPhotos.SingleOrDefaultAsync(x => x.MaSinhVien == code, ct);
             if (profile.ReviewVersion != request.ProfileVersion || photo?.Version != request.IdentityPhotoVersion)
                 return Error("ReviewChanged", "Ảnh hoặc hồ sơ vừa thay đổi. Tải lại để đối chiếu trước khi quyết định.", 409);
-            if (approve && (await photoStorage.CountRegistrationAsync(profile.RegistrationPhotosProtected, ct) != 3 || reviewPhotos.ReadIdentity(photo?.ImageProtected) is null))
+            if (approve && (await photoStorage.CountRegistrationAsync(profile.RegistrationPhotosProtected, ct) != 3
+                || (reviewPhotos.ReadIdentity(photo?.ImageProtected) is null && !demo.DuyetBangAnhMau)))
                 return Error("ReviewEvidenceMissing", "Cần đủ ảnh thẻ từ hồ sơ gốc và ba ảnh đăng ký để duyệt. Hồ sơ cũ thiếu ảnh cần được trả lại để sinh viên đăng ký lại.");
             profile.ReviewNote = note;
             if (approve) { profile.ApprovedAtUtc = DateTime.UtcNow; profile.ApprovedBy = Student; }

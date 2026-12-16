@@ -619,6 +619,71 @@ namespace QuanLySinhVien.Api.Migrations
                     b.ToTable("LichHoc", (string)null);
                 });
 
+            modelBuilder.Entity("QuanLySinhVien.Api.Models.Entities.LichSuSuaDiem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DiemChuCu")
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<string>("DiemChuMoi")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<decimal?>("DiemTongKetCu")
+                        .HasPrecision(4, 2)
+                        .HasColumnType("decimal(4,2)");
+
+                    b.Property<decimal>("DiemTongKetMoi")
+                        .HasPrecision(4, 2)
+                        .HasColumnType("decimal(4,2)");
+
+                    b.Property<string>("LyDo")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("MaHocKy")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("MaLopHocPhan")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("MaMonHoc")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("MaSinhVien")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("NguoiSua")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("SuaLucUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MaSinhVien");
+
+                    b.HasIndex("MaLopHocPhan", "SuaLucUtc");
+
+                    b.ToTable("LichSuSuaDiem", (string)null);
+                });
+
             modelBuilder.Entity("QuanLySinhVien.Api.Models.Entities.LichSuSuaDiemDanh", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1421,6 +1486,17 @@ namespace QuanLySinhVien.Api.Migrations
                     b.Navigation("LopHocPhan");
 
                     b.Navigation("PhongHoc");
+                });
+
+            modelBuilder.Entity("QuanLySinhVien.Api.Models.Entities.LichSuSuaDiem", b =>
+                {
+                    b.HasOne("QuanLySinhVien.Api.Models.Entities.SinhVien", "SinhVien")
+                        .WithMany()
+                        .HasForeignKey("MaSinhVien")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("SinhVien");
                 });
 
             modelBuilder.Entity("QuanLySinhVien.Api.Models.Entities.LichSuSuaDiemDanh", b =>

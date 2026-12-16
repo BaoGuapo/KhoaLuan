@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/attendance/attendance_workflow_api.dart';
+import '../../presentation/shared/ui.dart';
 import 'face_profile_review_screen.dart';
 import '../../core/constants/role_names.dart';
 
@@ -18,7 +19,9 @@ class _AttendanceManagerScreenState extends State<AttendanceManagerScreen> {
   List<dynamic> _lessons = [], _results = [], _profiles = [];
   String? _lesson, _sessionId, _message;
   Map<String, dynamic>? _qr;
-  Timer? _poll;
+  Timer? _poll, _tick;
+  // Hạn của mã QR và của phiên đã quy đổi về đồng hồ máy này (trừ độ lệch giờ với máy chủ).
+  DateTime? _qrExpiresLocal, _sessionExpiresLocal;
   bool _busy = false, _polling = false;
   int _minutes = 10;
   bool get _canApprove => widget.roles.any(
@@ -64,13 +67,20 @@ class _AttendanceManagerScreenState extends State<AttendanceManagerScreen> {
     _polling = true;
     try {
       final value = await _api.request('phien/$id/qr') as Map;
-      final rows = await _api.request('phien/$id/ket-qua') as List;
+      final serverNow = DateTime.parse(value['serverNowUtc'] as String);
+      final skew = serverNow.difference(DateTime.now());
       if (mounted && _sessionId == id) {
         setState(() {
           _qr = Map<String, dynamic>.from(value);
-          _results = rows;
+          _qrExpiresLocal =
+              DateTime.parse(value['qrExpiresAtUtc'] as String).subtract(skew);
+          _sessionExpiresLocal = DateTime.parse(
+            value['sessionExpiresAtUtc'] as String,
+          ).subtract(skew);
         });
+        _scheduleRefresh(id);
       }
+      unawaited(_loadResults(id));
     } catch (e) {
       _poll?.cancel();
       if (mounted && _sessionId == id) {
@@ -84,16 +94,52 @@ class _AttendanceManagerScreenState extends State<AttendanceManagerScreen> {
     }
   }
 
+  Future<void> _loadResults(String id) async {
+    try {
+      final rows = await _api.request('phien/$id/ket-qua') as List;
+      if (mounted && _sessionId == id) setState(() => _results = rows);
+    } catch (_) {
+      // Danh sách kết quả lỗi tạm thời không được làm dừng việc đổi mã QR.
+    }
+  }
+
+  /// Đổi mã đúng lúc mã hiện tại hết hạn (mỗi mã sống 15 giây theo máy chủ).
+  void _scheduleRefresh(String id) {
+    _poll?.cancel();
+    final expires = _qrExpiresLocal, sessionEnd = _sessionExpiresLocal;
+    if (expires == null || sessionEnd == null) return;
+    if (!DateTime.now().isBefore(sessionEnd)) {
+      setState(() {
+        _qr = null;
+        _message = 'Phiên điểm danh đã hết thời gian.';
+      });
+      return;
+    }
+    var wait = expires.difference(DateTime.now());
+    if (wait.isNegative) wait = Duration.zero;
+    _poll = Timer(wait, () {
+      if (_sessionId == id) unawaited(_refreshSession());
+    });
+  }
+
   Future<void> _showSession(String id) async {
     _poll?.cancel();
     _sessionId = id;
+    _tick ??= Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (mounted && _qr != null) setState(() {});
+    });
     await _refreshSession();
-    if (_qr != null) {
-      _poll = Timer.periodic(
-        const Duration(seconds: 15),
-        (_) => unawaited(_refreshSession()),
-      );
-    }
+  }
+
+  String _countdown() {
+    final now = DateTime.now();
+    final qrLeft = _qrExpiresLocal?.difference(now) ?? Duration.zero;
+    final sessionLeft = _sessionExpiresLocal?.difference(now) ?? Duration.zero;
+    final qrSeconds =
+        qrLeft.isNegative ? 0 : (qrLeft.inMilliseconds / 1000).ceil();
+    final s = sessionLeft.isNegative ? Duration.zero : sessionLeft;
+    final seconds = (s.inSeconds % 60).toString().padLeft(2, '0');
+    return 'Mã QR còn $qrSeconds giây · Phiên còn ${s.inMinutes}:$seconds';
   }
 
   Future<void> _loadProfiles() async {
@@ -104,6 +150,7 @@ class _AttendanceManagerScreenState extends State<AttendanceManagerScreen> {
   @override
   void dispose() {
     _poll?.cancel();
+    _tick?.cancel();
     _api.close();
     super.dispose();
   }
@@ -194,8 +241,10 @@ class _AttendanceManagerScreenState extends State<AttendanceManagerScreen> {
             ),
           ),
           Text(
-            'QR tự cập nhật mỗi 15 giây. Phiên hết hạn lúc ${DateTime.parse(_qr!['sessionExpiresAtUtc'] as String).toLocal()}',
+            _countdown(),
+            style: Theme.of(context).textTheme.titleMedium,
           ),
+          const Text('Mỗi mã QR có hiệu lực 15 giây và tự đổi khi hết hạn.'),
           OutlinedButton(
             onPressed: _busy
                 ? null
@@ -223,7 +272,7 @@ class _AttendanceManagerScreenState extends State<AttendanceManagerScreen> {
           ListTile(
             title: Text('${row['maSinhVien']} · ${row['hoTen']}'),
             subtitle: Text(
-              '${row['trangThai']} · ${row['thoiGianCheckIn'] ?? ''}',
+              _moTaKetQua(row),
             ),
           ),
         if (_canApprove) ...[
@@ -313,4 +362,23 @@ class _AttendanceManagerScreenState extends State<AttendanceManagerScreen> {
       ],
     ),
   );
+}
+
+/// Trạng thái tiếng Việt, giờ Việt Nam và kết quả vị trí của một dòng kết quả buổi học.
+String _moTaKetQua(Map row) {
+  final parts = <String>[AttendanceStatus.label(row['trangThai']?.toString())];
+  final checkIn = parseUtcToLocal(row['thoiGianCheckIn']);
+  if (checkIn != null) {
+    parts.add(
+      '${checkIn.hour.toString().padLeft(2, '0')}:'
+      '${checkIn.minute.toString().padLeft(2, '0')}:'
+      '${checkIn.second.toString().padLeft(2, '0')}',
+    );
+  }
+  if (row['ketQuaViTri'] == 'TrongKhuonVien') parts.add('Trong khuôn viên');
+  if (row['ketQuaViTri'] == 'NgoaiKhuonVien') {
+    final m = row['khoangCachMet'];
+    parts.add(m is num ? 'Ngoài khuôn viên · cách ${m.round()} m' : 'Ngoài khuôn viên');
+  }
+  return parts.join(' · ');
 }

@@ -10,7 +10,8 @@ namespace QuanLySinhVien.Api.Controllers;
 
 /// <summary>
 /// Giảng viên phụ trách nhập điểm tổng kết thang 10 cho lớp học phần, lưu nháp rồi công bố.
-/// Sinh viên chỉ thấy điểm sau khi công bố; đã công bố thì giảng viên không sửa được nữa.
+/// Sinh viên chỉ thấy điểm sau khi công bố; đã công bố thì giảng viên không sửa được nữa,
+/// chỉ phòng đào tạo (CBQL/Admin) sửa từng sinh viên kèm lý do và được lưu vết.
 /// </summary>
 [ApiController, Route("api/v1/giang-day/lop/{maLopHocPhan}/diem")]
 [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy + "," + RoleNames.GiangVien)]
@@ -99,6 +100,128 @@ public sealed class ClassGradeController(AppDbContext db) : ControllerBase
         await db.SaveChangesAsync(ct);
         return Ok(new { message = $"Đã công bố điểm cho {rows.Count} sinh viên." });
     }
+
+    /// <summary>
+    /// Phòng đào tạo sửa điểm đã công bố của một sinh viên (ví dụ sau khi gỡ cấm thi hoặc phúc khảo).
+    /// Bắt buộc ghi lý do; mỗi lần sửa được lưu vào LichSuSuaDiem. Điểm vẫn ở trạng thái đã công bố.
+    /// </summary>
+    [HttpPut("sinh-vien/{maSinhVien}/dieu-chinh")]
+    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    public async Task<IActionResult> AdjustPublished(string maLopHocPhan, string maSinhVien,
+        AdjustPublishedGradeRequest request, CancellationToken ct)
+    {
+        var loi = KiemTraDieuChinh(request.DiemTongKet, request.LyDo);
+        if (loi is not null) return BadRequest(new { message = loi });
+        var diem = request.DiemTongKet!.Value;
+        var lyDo = request.LyDo!.Trim();
+
+        var lop = await FindClassAsync(maLopHocPhan, ct);
+        if (lop is null) return NotFound(new { message = "Không tìm thấy lớp học phần." });
+        if (lop.MaHocKy is null) return Conflict(new { message = "Lớp học phần chưa gắn học kỳ nên chưa có điểm." });
+
+        var students = await StudentsAsync(maLopHocPhan, ct);
+        if (!students.TryGetValue(maSinhVien, out var student))
+            return BadRequest(new { message = $"Sinh viên {maSinhVien} không thuộc lớp học phần này." });
+        if (student.CamThi)
+            return Conflict(new { code = "CamThi", message = "Sinh viên đang bị cấm thi nên điểm là F. Hãy điều chỉnh điểm danh để gỡ cấm thi trước, rồi mới sửa điểm." });
+
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+            var rows = await Results(lop).ToListAsync(ct);
+            if (!rows.Any(x => x.DaCongBo))
+                return (IActionResult)Conflict(new { code = "ChuaCongBo", message = "Điểm lớp này chưa công bố. Giảng viên phụ trách vẫn tự sửa được trong bảng điểm nháp." });
+
+            var row = rows.SingleOrDefault(x => x.MaSinhVien == maSinhVien);
+            var diemChu = AcademicTranscript.DiemChuTuDiem10(diem);
+            if (row is not null && row.DiemTongKet == diem && row.DiemChu == diemChu)
+                return Conflict(new { code = "NoChange", message = "Điểm mới trùng điểm hiện tại." });
+
+            var history = new LichSuSuaDiem
+            {
+                MaLopHocPhan = lop.MaLopHocPhan,
+                MaSinhVien = maSinhVien,
+                MaMonHoc = lop.MaMonHoc,
+                MaHocKy = lop.MaHocKy,
+                DiemTongKetCu = row?.DiemTongKet,
+                DiemChuCu = row?.DiemChu,
+                DiemTongKetMoi = diem,
+                DiemChuMoi = diemChu,
+                LyDo = lyDo,
+                NguoiSua = User.Identity?.Name ?? string.Empty,
+                SuaLucUtc = DateTime.UtcNow
+            };
+            if (row is null)
+            {
+                // Sinh viên vào lớp sau lúc công bố nên chưa có dòng điểm.
+                row = new KetQuaHocPhan { MaSinhVien = maSinhVien, MaMonHoc = lop.MaMonHoc, MaHocKy = lop.MaHocKy };
+                db.KetQuaHocPhans.Add(row);
+            }
+            row.DiemTongKet = diem;
+            row.DiemChu = diemChu;
+            row.DaCongBo = true;
+            row.NguoiNhap = history.NguoiSua;
+            row.NhapLucUtc = history.SuaLucUtc;
+            db.LichSuSuaDiems.Add(history);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return Ok(new { message = $"Đã sửa điểm của {maSinhVien}: {FormatDiem(history.DiemTongKetCu, history.DiemChuCu)} → {diem:0.0} ({diemChu})." });
+        });
+    }
+
+    /// <summary>Các lớp học phần đã công bố điểm, để phòng đào tạo chọn lớp cần sửa điểm.</summary>
+    [HttpGet("~/api/v1/giang-day/diem-da-cong-bo")]
+    [Authorize(Roles = RoleNames.Admin + "," + RoleNames.CanBoQuanLy)]
+    public async Task<ActionResult<IReadOnlyCollection<PublishedGradeClassResponse>>> PublishedClasses(CancellationToken ct)
+    {
+        var items = await db.LopHocPhans.AsNoTracking()
+            .Where(l => l.MaHocKy != null && db.KetQuaHocPhans.Any(k => k.DaCongBo && k.MaMonHoc == l.MaMonHoc && k.MaHocKy == l.MaHocKy
+                && db.DanhSachSinhVienLops.Any(e => e.MaLopHocPhan == l.MaLopHocPhan && e.MaSinhVien == k.MaSinhVien)))
+            .OrderByDescending(l => l.MaHocKy).ThenBy(l => l.MaLopHocPhan)
+            .Select(l => new PublishedGradeClassResponse(
+                l.MaLopHocPhan,
+                l.MaMonHoc,
+                l.MonHoc != null ? l.MonHoc.TenMonHoc : l.MaMonHoc,
+                l.MaHocKy!,
+                db.HocKys.Where(h => h.MaHocKy == l.MaHocKy).Select(h => h.TenHocKy).FirstOrDefault() ?? l.MaHocKy!,
+                l.GiangVien != null ? l.GiangVien.HoTen : l.MaGiangVien,
+                db.DanhSachSinhVienLops.Count(e => e.MaLopHocPhan == l.MaLopHocPhan),
+                db.LichSuSuaDiems.Count(h => h.MaLopHocPhan == l.MaLopHocPhan)))
+            .ToListAsync(ct);
+        return Ok(items);
+    }
+
+    /// <summary>Lịch sử phòng đào tạo sửa điểm đã công bố của lớp, mới nhất trước.</summary>
+    [HttpGet("lich-su-sua")]
+    public async Task<ActionResult<IReadOnlyCollection<GradeAdjustmentHistoryResponse>>> AdjustmentHistory(
+        string maLopHocPhan, CancellationToken ct)
+    {
+        var lop = await FindClassAsync(maLopHocPhan, ct);
+        if (lop is null) return NotFound(new { message = "Không tìm thấy lớp học phần." });
+        if (!CanAccess(lop.MaGiangVien)) return Forbid();
+        var items = await db.LichSuSuaDiems.AsNoTracking()
+            .Where(x => x.MaLopHocPhan == maLopHocPhan)
+            .OrderByDescending(x => x.SuaLucUtc)
+            .Select(x => new GradeAdjustmentHistoryResponse(x.Id, x.MaSinhVien, x.SinhVien.HoTen,
+                x.DiemTongKetCu, x.DiemChuCu, x.DiemTongKetMoi, x.DiemChuMoi, x.LyDo, x.NguoiSua, x.SuaLucUtc))
+            .ToListAsync(ct);
+        return Ok(items);
+    }
+
+    /// <summary>Kiểm tra điểm (0–10, lẻ tối đa 0,1) và lý do (5–500 ký tự) khi sửa điểm đã công bố.</summary>
+    public static string? KiemTraDieuChinh(decimal? diem, string? lyDo)
+    {
+        if (diem is not { } d) return "Cần nhập điểm tổng kết mới.";
+        if (d < 0 || d > 10 || decimal.Round(d, 1) != d) return "Điểm phải từ 0 đến 10, lẻ tối đa 0,1.";
+        var text = lyDo?.Trim() ?? "";
+        if (text.Length < 5) return "Cần ghi lý do sửa điểm (ít nhất 5 ký tự).";
+        if (text.Length > 500) return "Lý do sửa điểm tối đa 500 ký tự.";
+        return null;
+    }
+
+    private static string FormatDiem(decimal? diem, string? chu) =>
+        diem is { } d ? $"{d:0.0} ({chu})" : string.IsNullOrEmpty(chu) ? "chưa có" : chu;
 
     private sealed record ClassInfo(string MaLopHocPhan, string MaMonHoc, string TenMonHoc, string? MaHocKy, string MaGiangVien, string HoTenGiangVien);
 

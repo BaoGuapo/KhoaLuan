@@ -24,6 +24,7 @@ public sealed class StudentCourseClass
     public int SiSoHienTai { get; set; }
     public bool DaDangKy { get; set; }
     public DateTime? ThoiGianDangKy { get; set; }
+    public bool DaBatDauHoc { get; set; }
     public List<StudentScheduleSlot> LichHoc { get; set; } = [];
     public int Credits => SoTinChiLyThuyet + SoTinChiThucHanh;
     public int Seats => Math.Max(0, SiSoToiDa - SiSoHienTai);

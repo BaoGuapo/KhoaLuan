@@ -1,14 +1,20 @@
 namespace QuanLySinhVien.Api.Services;
 
 /// <summary>
-/// Cấu hình demo: cho giảng viên điểm danh ngoài giờ lên lớp để trình diễn chức năng.
-/// Chỉ đọc ở môi trường Development; môi trường khác luôn tắt.
+/// Cấu hình điểm danh: BoQuaKhungGio cho giảng viên mở phiên điểm danh ngoài giờ lên lớp
+/// (appsettings.json đang bật mặc định).
 /// </summary>
 public sealed class AttendanceDemoSettings
 {
     public const string SectionName = "AttendanceDemo";
 
     public bool BoQuaKhungGio { get; set; }
+
+    /// <summary>
+    /// Cho CBQL duyệt hồ sơ khuôn mặt khi sinh viên chưa có ảnh thẻ thật (màn đối chiếu hiện ảnh mẫu),
+    /// để demo không phải tải ảnh thẻ lên trước. Vẫn bắt buộc đủ ba ảnh đăng ký.
+    /// </summary>
+    public bool DuyetBangAnhMau { get; set; }
 }
 
 /// <summary>

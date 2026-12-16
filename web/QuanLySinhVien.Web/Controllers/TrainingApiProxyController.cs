@@ -18,7 +18,9 @@ public sealed class TrainingApiProxyController(IHttpClientFactory clients) : Con
         "GiaoTrinh", "MonHoc", "LopHocPhan", "NganhDaoTao", "KhoaHoc", "GiangVien", "PhongHoc"
     };
 
+    // Giáo trình tối đa 20 MB mỗi file, backend nhận tối đa 30 MB mỗi lượt tải.
     [AcceptVerbs("GET", "POST", "PUT", "DELETE"), Route("{resource}/{**rest}")]
+    [RequestSizeLimit(30 * 1024 * 1024), RequestFormLimits(MultipartBodyLengthLimit = 30 * 1024 * 1024)]
     public async Task<IActionResult> Forward(string resource, string? rest, CancellationToken ct)
     {
         // Chặn "..": HttpClient sẽ chuẩn hóa đường dẫn và có thể thoát khỏi danh sách được phép.
@@ -29,7 +31,25 @@ public sealed class TrainingApiProxyController(IHttpClientFactory clients) : Con
         var path = string.IsNullOrEmpty(rest) ? $"api/{resource}" : $"api/{resource}/{rest}";
         using var request = new HttpRequestMessage(new HttpMethod(Request.Method), path + Request.QueryString);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (Request.ContentLength > 0 || Request.Headers.TransferEncoding.Count > 0)
+        if (Request.HasFormContentType)
+        {
+            // Model binding của MVC đã đọc form (thân request không đọc lại được nữa),
+            // nên dựng lại multipart từ Request.Form để chuyển tiếp file giáo trình.
+            var form = await Request.ReadFormAsync(ct);
+            var multipart = new MultipartFormDataContent();
+            foreach (var field in form)
+                foreach (var value in field.Value)
+                    multipart.Add(new StringContent(value ?? string.Empty), field.Key);
+            foreach (var file in form.Files)
+            {
+                var part = new StreamContent(file.OpenReadStream());
+                if (!string.IsNullOrEmpty(file.ContentType))
+                    part.Headers.ContentType = MediaTypeHeaderValue.Parse(file.ContentType);
+                multipart.Add(part, file.Name, file.FileName);
+            }
+            request.Content = multipart;
+        }
+        else if (Request.ContentLength > 0 || Request.Headers.TransferEncoding.Count > 0)
         {
             // Giữ nguyên Content-Type (kể cả boundary của multipart) để backend đọc được file giáo trình.
             request.Content = new StreamContent(Request.Body);

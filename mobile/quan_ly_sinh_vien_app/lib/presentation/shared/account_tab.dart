@@ -89,6 +89,10 @@ class _AccountTabState extends State<AccountTab> {
                 code: code,
                 roles: session.roles.map(RoleNames.displayName).join(', '),
                 photo: snapshot.data?.photo,
+                // Sinh viên chưa có ảnh thẻ dùng ảnh mẫu, giống trang web.
+                fallbackUrl: _isStudent && snapshot.connectionState == ConnectionState.done
+                    ? anhMau(session.userName)
+                    : null,
                 loading: snapshot.connectionState != ConnectionState.done,
               ),
               if (snapshot.hasError)
@@ -231,6 +235,7 @@ class _ProfileHeader extends StatelessWidget {
     required this.roles,
     required this.photo,
     required this.loading,
+    this.fallbackUrl,
   });
 
   final String fullName;
@@ -238,6 +243,7 @@ class _ProfileHeader extends StatelessWidget {
   final String roles;
   final Uint8List? photo;
   final bool loading;
+  final String? fallbackUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -258,8 +264,13 @@ class _ProfileHeader extends StatelessWidget {
               child: CircleAvatar(
                 radius: 33,
                 backgroundColor: const Color(0xFFE3F2FD),
-                backgroundImage: photo == null ? null : MemoryImage(photo!),
-                child: photo == null
+                backgroundImage: photo != null
+                    ? MemoryImage(photo!)
+                    : fallbackUrl != null
+                        ? NetworkImage(fallbackUrl!) as ImageProvider
+                        : null,
+                onBackgroundImageError: photo == null && fallbackUrl != null ? (_, _) {} : null,
+                child: photo == null && fallbackUrl == null
                     ? Text(
                         initials,
                         style: TextStyle(
@@ -319,4 +330,14 @@ class _ProfileHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Ảnh mẫu pravatar (img=1 đến 40) chọn theo mã đăng nhập bằng FNV-1a, trùng với
+/// UserDisplay.AnhMau bên web để một sinh viên thấy cùng một ảnh trên web và mobile.
+String anhMau(String maDangNhap) {
+  var hash = 2166136261;
+  for (final kyTu in maDangNhap.codeUnits) {
+    hash = ((hash ^ kyTu) * 16777619) & 0xFFFFFFFF;
+  }
+  return 'https://i.pravatar.cc/150?img=${hash % 40 + 1}';
 }

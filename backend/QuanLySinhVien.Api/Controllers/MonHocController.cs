@@ -61,6 +61,8 @@ public class MonHocController : ControllerBase
                     DELETE FROM LopHocPhan WHERE MaMonHoc = {0};
                 IF OBJECT_ID('dbo.MonKeHoachDaoTao', 'U') IS NOT NULL
                     DELETE FROM MonKeHoachDaoTao WHERE MaMonHoc = {0};
+                IF OBJECT_ID('dbo.MonHocKhoaHoc', 'U') IS NOT NULL
+                    DELETE FROM MonHocKhoaHoc WHERE MaMonHoc = {0};
                 DELETE FROM MonHoc WHERE MaMonHoc = {0};
             ";
             await _context.Database.ExecuteSqlRawAsync(sql, id);

@@ -74,6 +74,23 @@ public static class CampusLocation
                 $"Cách cơ sở {khoangCach:0} m, ngoài bán kính {cauHinh.BanKinhMet:0} m.");
     }
 
+    /// <summary>
+    /// Điểm danh QR bắt buộc có vị trí khi đã cấu hình tọa độ cơ sở: thiếu vị trí, tọa độ hỏng hoặc sai số quá lớn
+    /// thì trả về lời nhắc để sinh viên bật định vị và quét lại. Nhờ vậy kết quả chỉ còn trong/ngoài khuôn viên.
+    /// </summary>
+    public static string? KiemTraBatBuoc(CampusLocationSettings cauHinh, ViTriRequest? yeuCau)
+    {
+        if (!cauHinh.DaCauHinh) return null;
+        if (yeuCau is null)
+            return "Cần bật định vị (GPS) và cho phép truy cập vị trí để điểm danh. Bật vị trí rồi quét lại mã QR.";
+        var viTri = new ViTriDiemDanh(yeuCau.ViDo, yeuCau.KinhDo, yeuCau.DoChinhXacMet);
+        if (!HopLe(viTri))
+            return "Vị trí gửi lên không hợp lệ. Bật lại định vị rồi quét lại mã QR.";
+        if (viTri.DoChinhXacMet is > 0 && viTri.DoChinhXacMet > cauHinh.SaiSoToiDaMet)
+            return $"Vị trí chưa đủ chính xác (sai số khoảng {viTri.DoChinhXacMet:0} m). Bật định vị chính xác, ra chỗ thoáng rồi quét lại mã QR.";
+        return null;
+    }
+
     public static bool HopLe(ViTriDiemDanh viTri) =>
         double.IsFinite(viTri.ViDo) && double.IsFinite(viTri.KinhDo)
         && viTri.ViDo is >= -90 and <= 90 && viTri.KinhDo is >= -180 and <= 180

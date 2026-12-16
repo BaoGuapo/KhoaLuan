@@ -10,7 +10,7 @@ Luồng dùng chung cho ASP.NET MVC và Flutter. Sinh viên phải đăng nhập
 4. Mobile: `flutter pub get`, sau đó `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5081/` với Android Emulator. Thiết bị thật cần địa chỉ API truy cập được qua mạng; production dùng HTTPS. Windows cần Developer Mode hoặc quyền tạo symbolic link cho plugin Flutter. Máy phát triển hiện chưa có Android SDK; chưa có kiểm chứng APK hoặc camera thiết bị thật.
 5. Sinh viên đồng ý lưu ảnh đăng ký/mẫu nhận diện mã hóa, chụp nhìn thẳng → quay theo hướng ngẫu nhiên → nhìn thẳng. Sau kiểm tra người thật, động tác và nhất quán khuôn mặt, ba ảnh được giữ làm căn cứ duyệt; hồ sơ ở trạng thái chờ duyệt.
 6. CBQL/Admin mở `/quan-ly/ho-so-khuon-mat`, chọn **Đối chiếu ảnh** để xem ảnh thẻ từ hồ sơ gốc và ba ảnh chụp khi đăng ký, có thể phóng to. Ảnh thẻ được CBQL/Admin cập nhật riêng và ghi người/thời gian cập nhật; không lấy ảnh đại diện tự chọn làm căn cứ. Người duyệt xác nhận đã so khớp hai nguồn ảnh rồi duyệt, hoặc trả hồ sơ kèm lý do để sinh viên đăng ký lại. Sinh viên không cần có mặt, không chụp lại tại máy CBQL/Admin. Duyệt một lần dùng cho mọi lớp; giảng viên không có quyền xem ảnh đối chiếu, duyệt hoặc hủy hồ sơ.
-7. Giảng viên chọn buổi học đã có từ lịch giảng dạy và mở phiên 1–30 phút. QR được tạo lại mỗi 15 giây; từng QR có hiệu lực tối đa 30 giây. Mở phiên mới sẽ đóng các phiên cũ của buổi đó. Buổi học đã chốt không mở lại được.
+7. Chỉ giảng viên phụ trách mở phiên QR; Admin/CBQL không tạo phiên điểm danh. Giảng viên chọn buổi học đã có từ lịch giảng dạy và mở phiên 1–30 phút. Mỗi mã QR có hiệu lực đúng 15 giây kể từ lúc cấp (hoặc đến khi phiên kết thúc nếu sớm hơn); màn hình giảng viên đổi mã đúng lúc mã cũ hết hạn và đếm ngược theo giờ máy chủ (`serverNowUtc`). Mở phiên mới sẽ đóng các phiên cũ của buổi đó. Buổi học đã chốt không mở lại được.
 8. Sinh viên quét QR. Backend kiểm tra tài khoản, danh sách lớp, thời hạn, hồ sơ được duyệt và kết quả hiện có. Hợp lệ mới cấp thử thách 90 giây, ràng buộc tài khoản và phiên.
 9. Sinh viên chụp ba ảnh JPEG theo hướng dẫn. Backend chạy SCRFD, MiniFASNetV2, kiểm tra hướng quay và đối chiếu 1:1 từng ảnh với tài khoản. Khi mọi điều kiện đạt, lưu Có mặt. Phiên hết hạn hoặc bị đóng trong lúc xử lý sẽ không được ghi nhận.
 10. Giảng viên xem danh sách kết quả tự cập nhật, đóng phiên khi kết thúc. Chốt buổi học ở màn hình quản lý lớp sẽ đóng các phiên QR trong cùng transaction và ghi Vắng cho người chưa điểm danh. Sinh viên xem được lịch sử riêng trên cả web/mobile. Đóng phiên QR khác với chốt kết quả buổi học.
@@ -21,11 +21,11 @@ Các đường dẫn dưới đây có tiền tố `/api/v1/qr-diem-danh`. Toàn
 
 | Method và đường dẫn | Vai trò và tác dụng |
 |---|---|
-| GET `buoi-hoc` | Giảng viên phụ trách/QL: buổi học trong 7 ngày trước đến 14 ngày tới |
-| POST `buoi-hoc/{code}/mo` | Giảng viên phụ trách/QL: `{ "minutes": 10 }` |
-| GET `phien/{id}/qr` | Giảng viên phụ trách/QL: QR và thời hạn; không cache |
-| POST `phien/{id}/dong` | Giảng viên phụ trách/QL: đóng phiên |
-| GET `phien/{id}/ket-qua` | Giảng viên phụ trách/QL: kết quả buổi học |
+| GET `buoi-hoc` | Giảng viên phụ trách: buổi học trong 7 ngày trước đến 14 ngày tới |
+| POST `buoi-hoc/{code}/mo` | Giảng viên phụ trách: `{ "minutes": 10 }` |
+| GET `phien/{id}/qr` | Giảng viên phụ trách: QR và thời hạn; không cache |
+| POST `phien/{id}/dong` | Giảng viên phụ trách: đóng phiên |
+| GET `phien/{id}/ket-qua` | Giảng viên phụ trách: kết quả buổi học |
 | POST `quet` | Sinh viên: `{ "qrToken": "eduface:attendance:..." }`; trả thử thách |
 | POST `xac-nhan` | Sinh viên: `{ "challengeId": "GUID", "frames": ["base64JPEG", "base64JPEG", "base64JPEG"] }` |
 | GET `ho-so` | Sinh viên: trạng thái hồ sơ của mình |
@@ -55,7 +55,7 @@ QR dùng chung cho nhiều sinh viên. Mã thử thách cá nhân dùng một l�
 
 SCRFD dùng RGB 640×640, chuẩn hóa `(pixel−127.5)/128`, padding đen, ba stride 8/16/32 và NMS. MobileNetV2 dùng căn chỉnh 5 mốc, RGB 112×112 và chuẩn hóa như website cũ, xuất 512 chiều rồi L2 normalize. MiniFASNetV2 dùng vùng mặt mở rộng hệ số 2.7, BGR 80×80, giá trị 0–255 và softmax; lớp 1 là người thật. Các dự án nguồn có giấy phép/tài liệu riêng; giấy phép mã nguồn và điều kiện sử dụng checkpoint/dữ liệu huấn luyện cần được xem riêng khi phân phối sản phẩm.
 
-Cấu hình backend bằng section `FaceEvidence`: `ModelDirectory` mặc định `Models/Face`, `MinimumLiveScore` mặc định `0.80`, `MinimumTurn` mặc định `0.12` (độ dịch chuyển mũi chiếu trên trục hai mắt, không phải độ góc). `FaceRecognition:MatchThreshold` mặc định `0.35`; `SampleConsistencyThreshold` mặc định `0.70`. Đây là ngưỡng khởi đầu, không phải xác suất chính xác hay ngưỡng đã kiểm chứng với sinh viên của trường.
+Cấu hình backend bằng section `FaceEvidence`: `ModelDirectory` mặc định `Models/Face`, `MinimumLiveScore` mặc định `0.80`, `MinimumTurn` mặc định `0.12` (độ dịch chuyển mũi chiếu trên trục hai mắt, không phải độ góc). `FaceRecognition:MatchThreshold` mặc định `0.55` (đã nâng từ 0.35 vì hai khuôn mặt khác nhau đo được tới 0.43); `SampleConsistencyThreshold` mặc định `0.70`. Đây là ngưỡng khởi đầu, không phải xác suất chính xác hay ngưỡng đã kiểm chứng với sinh viên của trường.
 
 Cần kiểm thử người thật, ảnh in, ảnh trên nhiều màn hình và video trên nhiều điện thoại/điều kiện sáng. Tách người và lần thu giữa tập hiệu chỉnh và tập kiểm tra; báo cáo tỷ lệ nhận nhầm/từ chối nhầm, APCER/BPCER và thời gian xử lý. Kiểm thử tự động hiện xác nhận pipeline chạy, hợp đồng tensor và các trường hợp từ chối; không chứng minh độ chính xác thực địa. Thử thách ba ảnh giảm phát lại đơn giản, không phải bảo đảm chống camera ảo hoặc video/deepfake thích nghi.
 
